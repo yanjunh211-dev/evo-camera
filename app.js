@@ -55,7 +55,7 @@ function applyLang() {
   document.querySelectorAll('#sliders label').forEach((l, i) => { l.textContent = t(PARAMS[i].key); });
   $('autolab').textContent = state.autoShoot ? t('autoOn') : '';
   $('engine').textContent = t('engine') + t(engineKey);
-  document.title = lang === 'en' ? 'evo Camera' : 'evo相机';
+  document.title = 'Evo Camera';
   syncSegs();
 }
 function curTheme() { const th = document.documentElement.dataset.theme; if (th) return th; return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
