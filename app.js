@@ -17,8 +17,8 @@ const I18N = {
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
     move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
-    ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人脸居中略偏上', rulePerson: '人物靠三分线', ruleThirds: '三分点', pts: '分',
-    face: '人脸', subject: '主体', autoOn: '到位自动拍', longPress: '长按图片也可以存到相册',
+    ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人像居中略偏上', rulePerson: '远景人物放三分线', rulePersonBig: '人物居中', ruleGroup: '多人合影整体居中', ruleAnimal: '动物放三分线', ruleVehicle: '交通工具放三分线', ruleFood: '静物居中', ruleTall: '竖长主体居中', ruleThirds: '三分点', pts: '分',
+    face: '人脸', subject: '主体', group: '合影', autoOn: '到位自动拍', longPress: '长按图片也可以存到相册',
     cropTilt: (d) => `扶正 ${d}°`, cropPlace: (r) => `主体放到${r}`, cropNone: '没有识别到主体，也不需要扶正',
     cantSave: '这个浏览器不能直接保存，请长按图片选择“存储到照片”', flipFail: '切换失败：',
     needHttps: '需要用 Safari 打开 https 网址才能使用相机', noPerm: '没有相机权限。请在 设置 > Safari > 相机 里允许，然后刷新。', openFail: '打开相机失败：',
@@ -36,7 +36,7 @@ const I18N = {
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
     move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
-    ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'face centered, a bit high', rulePerson: 'person on a third', ruleThirds: 'thirds point', pts: ' pts',
+    ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'portrait, centered a bit high', rulePerson: 'distant person on a third', rulePersonBig: 'person centered', ruleGroup: 'group centered', ruleAnimal: 'animal on a third', ruleVehicle: 'vehicle on a third', ruleFood: 'still life centered', ruleTall: 'tall subject centered', ruleThirds: 'thirds point', pts: ' pts',
     face: 'face', subject: 'subject', autoOn: 'Auto shoot on', longPress: 'You can also long-press the image to save it',
     cropTilt: (d) => `straightened ${d}°`, cropPlace: (r) => `subject moved to ${r}`, cropNone: 'No subject found and already level',
     cantSave: 'This browser can’t save directly. Long-press the image and choose “Save to Photos”.', flipFail: 'Couldn’t switch: ',
@@ -244,7 +244,7 @@ async function sendFrame(ts) {
   } catch (e) { workerBusy = false; }
 }
 
-const labelName = (k) => (k === 'locked' ? t('locked') : lang === 'zh' ? (I18N.zh.labels[k] || (k === 'face' ? '人脸' : k === 'subject' ? '主体' : k)) : k);
+const labelName = (k) => (k === 'locked' ? t('locked') : lang === 'zh' ? (I18N.zh.labels[k] || (k === 'face' ? '人脸' : k === 'subject' ? '主体' : k === 'group' ? '合影' : k)) : k);
 const COL = { accent: '#e07a52', ok: '#4fd17f' }; // 画在照片上的颜色，两种主题下都清楚
 const IGNORE = new Set(['dining table', 'bed', 'couch', 'tv', 'refrigerator', 'oven', 'sink', 'toilet']);
 const salCv = document.createElement('canvas'); salCv.width = 48; salCv.height = 48;
@@ -279,12 +279,23 @@ let lastSal = 0, salCache = null;
 const mk = (b, extra) => ({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, box: { x: b.x, y: b.y, w: b.w, h: b.h }, ...extra });
 function candidates() {
   const mir = state.facing === 'user';
-  return aiFaces.concat(aiObjs).map((d) => mk({ x: mir ? 1 - d.x - d.w : d.x, y: d.y, w: d.w, h: d.h }, { label: d.label, kind: d.kind, score: d.score }));
+  const list = aiFaces.concat(aiObjs).map((d) => mk({ x: mir ? 1 - d.x - d.w : d.x, y: d.y, w: d.w, h: d.h }, { label: d.label, kind: d.kind, score: d.score }));
+  // 两张以上差不多大的人脸：当作合影，把整组当一个主体
+  const faces = list.filter((c) => c.kind === 'face');
+  if (faces.length >= 2) {
+    const maxA = Math.max(...faces.map((f) => f.w * f.h)), grp = faces.filter((f) => f.w * f.h > maxA * 0.35);
+    if (grp.length >= 2) {
+      const x0 = Math.min(...grp.map((f) => f.box.x)), y0 = Math.min(...grp.map((f) => f.box.y));
+      const x1 = Math.max(...grp.map((f) => f.box.x + f.box.w)), y1 = Math.max(...grp.map((f) => f.box.y + f.box.h));
+      list.push(mk({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { label: 'group', kind: 'group', score: 1 }));
+    }
+  }
+  return list;
 }
 const near = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
 function weight(c) {
   const area = c.w * c.h, dx = c.cx - 0.5, dy = c.cy - 0.5;
-  const kindW = c.kind === 'face' ? (area > 0.003 ? 3 : 1.2) : c.kind === 'person' ? 1.6 : 1;
+  const kindW = c.kind === 'group' ? 6 : c.kind === 'face' ? (area > 0.003 ? 3 : 1.2) : c.kind === 'person' ? 1.6 : 1;
   return kindW * c.score * Math.sqrt(area) * (1 - 0.7 * (dx * dx + dy * dy));
 }
 
@@ -389,14 +400,30 @@ function onTap(e) {
 }
 
 // ---------- 构图规则 ----------
+const ANIMALS = new Set(['cat', 'dog', 'bird', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe']);
+const VEHICLES = new Set(['car', 'bicycle', 'motorcycle', 'boat', 'bus', 'train', 'truck', 'airplane']);
+const FOOD = new Set(['cup', 'bowl', 'cake', 'pizza', 'sandwich', 'donut', 'wine glass', 'bottle', 'banana', 'apple', 'orange', 'broccoli', 'hot dog', 'carrot', 'teddy bear', 'vase', 'potted plant', 'clock', 'book', 'cell phone', 'laptop']);
 const THIRDS = [[1 / 3, 1 / 3], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 2 / 3]];
 function chooseTarget(sub, mode) {
   if (!sub) return null;
   if (mode === 'center') return { x: 0.5, y: 0.5, rule: 'ruleCenter' };
   if (mode === 'auto') {
-    // AI 自动以居中为主：人脸稍高于中心，给头顶少留一点空间
+    // AI 自动：按主体类型选构图
+    const side = sub.cx < 0.5 ? 1 / 3 : 2 / 3, big = sub.w > 0.55 || sub.h > 0.7, area = sub.w * sub.h;
     if (sub.kind === 'face') return { x: 0.5, y: 0.44, rule: 'ruleFace' };
-    return { x: 0.5, y: 0.5, rule: 'ruleCenter' };
+    if (sub.kind === 'group') return { x: 0.5, y: 0.45, rule: 'ruleGroup' };
+    if (big) return { x: 0.5, y: 0.5, rule: 'ruleBig' };
+    if (sub.kind === 'person') {
+      // 人物大：居中；人物小（远景）：放在三分线上，脚下留地面
+      return sub.h > 0.45 ? { x: 0.5, y: 0.5, rule: 'rulePersonBig' } : { x: side, y: 0.55, rule: 'rulePerson' };
+    }
+    const k = sub.label;
+    if (ANIMALS.has(k)) return { x: side, y: area > 0.12 ? 0.5 : 0.55, rule: 'ruleAnimal' };
+    if (VEHICLES.has(k)) return { x: side, y: 0.6, rule: 'ruleVehicle' };
+    if (FOOD.has(k)) return { x: 0.5, y: 0.5, rule: 'ruleFood' };
+    if (sub.h / Math.max(0.01, sub.w) > 2.2) return { x: 0.5, y: 0.5, rule: 'ruleTall' };
+    if (area > 0.15) return { x: 0.5, y: 0.5, rule: 'ruleCenter' };
+    // 其余小主体：放到最近的三分点
   }
   let best = THIRDS[0], bd = 9;
   for (const t of THIRDS) { const d = (t[0] - sub.cx) ** 2 + (t[1] - sub.cy) ** 2; if (d < bd) { bd = d; best = t; } }
