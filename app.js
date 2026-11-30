@@ -175,7 +175,9 @@ function layout() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   for (const c of [viewCv, ov]) {
     Object.assign(c.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
-    c.width = Math.round(box.w * dpr); c.height = Math.round(box.h * dpr);
+    // 取景画面不需要超过 1.5 倍像素，也不超过相机本身的分辨率
+    const d = c === viewCv ? Math.min(1.5, dpr, vw / box.w) : dpr;
+    c.width = Math.round(box.w * d); c.height = Math.round(box.h * d);
   }
 }
 addEventListener('resize', () => setTimeout(layout, 100));
@@ -199,26 +201,46 @@ async function enableMotion() {
 }
 
 // ---------- 主体识别 ----------
-let detector = { face: null, obj: null };
-async function loadModels() {
+// AI 模型在后台线程（detect-worker.js）里跑；主线程只负责把缩小的画面送过去
+let worker = null, workerReady = false, workerBusy = false, detInterval = 120, lastSent = 0, frameId = 0;
+let aiRaw = null; // worker 最近一次的识别结果（视频归一化坐标，未镜像）
+const detCv = document.createElement('canvas');
+const detCtx = detCv.getContext('2d');
+function loadModels() {
   try {
-    const { FilesetResolver, FaceDetector, ObjectDetector } = await import('./lib/vision_bundle.mjs');
-    const fs = await FilesetResolver.forVisionTasks(new URL('./lib/wasm', location.href).href);
-    const mk = async (Cls, opts) => {
-      try { return await Cls.createFromOptions(fs, { ...opts, baseOptions: { ...opts.baseOptions, delegate: 'GPU' } }); }
-      catch (e) { return await Cls.createFromOptions(fs, { ...opts, baseOptions: { ...opts.baseOptions, delegate: 'CPU' } }); }
-    };
-    const face = await mk(FaceDetector, { baseOptions: { modelAssetPath: './models/blaze_face_short_range.tflite' }, runningMode: 'VIDEO', minDetectionConfidence: 0.5 });
-    detector = { face, obj: null };
-    engineKey = 'engFaceLoading'; $('engine').textContent = t('engine') + t(engineKey);
-    engineKey = 'engFace';
-    const obj = await mk(ObjectDetector, { baseOptions: { modelAssetPath: './models/efficientdet_lite0.tflite' }, runningMode: 'VIDEO', scoreThreshold: 0.35, maxResults: 5 });
-    detector = { face, obj }; engineKey = 'engBoth';
-  } catch (e) {
-    console.warn('模型加载失败，改用简易识别', e);
-    if (!detector.face) engineKey = 'engSal';
-  }
-  $('engine').textContent = t('engine') + t(engineKey);
+    worker = new Worker('./detect-worker.js');
+  } catch (e) { engineKey = 'engSal'; $('engine').textContent = t('engine') + t(engineKey); return; }
+  worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'ready') {
+      workerReady = true; engineKey = m.stage === 'face' ? 'engFaceLoading' : 'engBoth';
+      $('engine').textContent = t('engine') + t(engineKey);
+      if (m.stage === 'face') engineKey = 'engFace';
+    } else if (m.type === 'result') {
+      workerBusy = false;
+      if (m.res !== undefined) aiRaw = m.res;
+      detInterval = Math.min(400, Math.max(100, m.ms * 1.3)); // 手机忙时自动放慢识别频率
+    } else if (m.type === 'error') {
+      console.warn('AI 模型加载失败，改用简易识别', m.message);
+      worker.terminate(); worker = null; workerReady = false;
+      if (engineKey !== 'engFace') engineKey = 'engSal';
+      $('engine').textContent = t('engine') + t(engineKey);
+    }
+  };
+  worker.onerror = (e) => { console.warn(e.message); worker = null; workerReady = false; engineKey = 'engSal'; $('engine').textContent = t('engine') + t(engineKey); };
+}
+async function sendFrame(ts) {
+  if (!worker || !workerReady || workerBusy || ts - lastSent < detInterval) return;
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
+  lastSent = ts; workerBusy = true;
+  try {
+    const k = 448 / Math.max(vw, vh);
+    const w = Math.round(vw * k), h = Math.round(vh * k);
+    if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
+    detCtx.drawImage(video, 0, 0, w, h);
+    const bitmap = await createImageBitmap(detCv);
+    worker.postMessage({ type: 'frame', id: ++frameId, bitmap, lastKind: aiRaw && aiRaw.kind }, [bitmap]);
+  } catch (e) { workerBusy = false; }
 }
 
 const labelName = (k) => (lang === 'zh' ? (I18N.zh.labels[k] || (k === 'face' ? '人脸' : k === 'subject' ? '主体' : k)) : k);
@@ -252,32 +274,19 @@ function saliency() {
   return { cx, cy, w: (x1 - x0 + 1) / W, h: (y1 - y0 + 1) / H, label: 'subject', kind: 'sal' };
 }
 
+let lastSal = 0, salCache = null;
 function detect(ts) {
-  const vw = video.videoWidth, vh = video.videoHeight; const mir = state.facing === 'user';
-  const norm = (bb) => { let x = bb.originX / vw; const w = bb.width / vw; if (mir) x = 1 - x - w; return { x, y: bb.originY / vh, w, h: bb.height / vh }; };
-  try {
-    if (detector.face) {
-      const r = detector.face.detectForVideo(video, ts);
-      if (r.detections.length) {
-        const best = r.detections.map((d) => norm(d.boundingBox)).sort((a, b) => b.w * b.h - a.w * a.h)[0];
-        return { cx: best.x + best.w / 2, cy: best.y + best.h / 2, w: best.w, h: best.h, label: 'face', kind: 'face', box: best };
-      }
-    }
-    if (detector.obj) {
-      const r = detector.obj.detectForVideo(video, ts + 1);
-      let best = null, bs = 0;
-      for (const d of r.detections) {
-        const c = d.categories[0]; if (!c || IGNORE.has(c.categoryName)) continue;
-        const b = norm(d.boundingBox); const area = b.w * b.h; if (area > 0.85) continue;
-        const dx = b.x + b.w / 2 - 0.5, dy = b.y + b.h / 2 - 0.5;
-        const sc = c.score * Math.sqrt(area) * (1 - 0.6 * (dx * dx + dy * dy)) * (c.categoryName === 'person' ? 1.5 : 1);
-        if (sc > bs) { bs = sc; best = { cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, label: c.categoryName, kind: c.categoryName === 'person' ? 'person' : 'obj', box: b }; }
-      }
-      if (best) return best;
-    }
-  } catch (e) { console.warn(e); }
-  const s = saliency(); if (s) s.box = { x: s.cx - s.w / 2, y: s.cy - s.h / 2, w: s.w, h: s.h };
-  return s;
+  if (aiRaw) {
+    const b = { ...aiRaw };
+    if (state.facing === 'user') b.x = 1 - b.x - b.w;
+    return { cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, label: b.label, kind: b.kind, box: { x: b.x, y: b.y, w: b.w, h: b.h } };
+  }
+  // 没有 AI 结果时用简易显著性检测（很轻，但也限制频率）
+  if (ts - lastSal > 200) {
+    lastSal = ts; salCache = saliency();
+    if (salCache) salCache.box = { x: salCache.cx - salCache.w / 2, y: salCache.cy - salCache.h / 2, w: salCache.w, h: salCache.h };
+  }
+  return salCache;
 }
 
 // ---------- 构图规则 ----------
@@ -305,11 +314,17 @@ function smooth(prev, next) {
   return o;
 }
 let missCount = 0;
+const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+let newVideoFrame = true;
+function onVideoFrame() { newVideoFrame = true; video.requestVideoFrameCallback(onVideoFrame); }
+if (hasRVFC) video.requestVideoFrameCallback(onVideoFrame);
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
-  if (viewCv.width && view) view.draw(video, video.videoWidth, video.videoHeight, state.facing === 'user');
-  if (state.mode !== 'off' && ts - lastDet > 90) {
+  // 只在有新的相机画面时才重新渲染，省电也更流畅
+  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; view.draw(video, video.videoWidth, video.videoHeight, state.facing === 'user'); }
+  if (state.mode !== 'off') sendFrame(ts);
+  if (state.mode !== 'off' && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
     if (s) { missCount = 0; subject = smooth(subject, s); } else if (++missCount > 5) subject = null;
     target = chooseTarget(subject, state.mode);
@@ -491,7 +506,7 @@ function buildUI() {
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
-  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; subject = null; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
+  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; subject = null; aiRaw = null; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('revClose').onclick = () => { $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
