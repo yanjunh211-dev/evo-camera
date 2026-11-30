@@ -308,10 +308,10 @@ function cutTpl(f, px, py) {
   m /= t.length; for (let i = 0; i < t.length; i++) t[i] -= m;
   return t;
 }
-function startTrack(cx, cy, w, h) {
+function startTrack(cx, cy, w, h, auto, label, kind) {
   const f = grayFrame();
   const px = Math.max(0, Math.min(f.w - TPL, Math.round(cx * f.w - TPL / 2))), py = Math.max(0, Math.min(f.h - TPL, Math.round(cy * f.h - TPL / 2)));
-  lock = { mode: 'track', tpl: cutTpl(f, px, py), px, py, w, h, lost: 0, cx, cy };
+  lock = { mode: 'track', tpl: cutTpl(f, px, py), px, py, w, h, lost: 0, cx, cy, auto, label, kind };
 }
 function stepTrack() {
   const f = grayFrame(); let best = Infinity, bx = lock.px, by = lock.py;
@@ -329,19 +329,21 @@ function stepTrack() {
   lock.cx = (bx + TPL / 2) / f.w; lock.cy = (by + TPL / 2) / f.h;
 }
 
-let pending = null, pendingN = 0;
+let pending = null, pendingN = 0, stableN = 0;
 function detect(ts) {
   const cands = candidates();
   if (lock) {
     if (lock.mode === 'det') {
-      let best = null, bd = 0.22;
-      for (const c of cands) { const d = near(c, lock) * (c.label === lock.label ? 1 : 2); if (d < bd) { bd = d; best = c; } }
-      if (best) { lock.cx = best.cx; lock.cy = best.cy; lock.lost = 0; return { ...best, locked: true }; }
-      if (++lock.lost > 6) startTrack(lock.cx, lock.cy, lock.w, lock.h); else return subject;
+      let best = null, bd = 0.25;
+      for (const c of cands) { const d = near(c, lock) * (c.label === lock.label ? 1 : 1.4); if (d < bd) { bd = d; best = c; } }
+      if (best) { lock.cx = best.cx; lock.cy = best.cy; lock.w = best.w; lock.h = best.h; lock.lost = 0; return { ...best, label: lock.auto ? best.label : best.label, locked: !lock.auto }; }
+      if (++lock.lost > 6) startTrack(lock.cx, lock.cy, lock.w, lock.h, lock.auto, lock.label, lock.kind); else return subject;
     }
     if (lock && lock.mode === 'track') {
       stepTrack();
-      if (lock) return mk({ x: lock.cx - lock.w / 2, y: lock.cy - lock.h / 2, w: lock.w, h: lock.h }, { label: 'locked', kind: 'lock', locked: true });
+      if (lock) { const back = cands.find((c) => near(c, lock) < 0.12); if (back) { lock = { mode: 'det', auto: lock.auto, label: back.label, kind: back.kind, cx: back.cx, cy: back.cy, w: back.w, h: back.h, lost: 0 }; return { ...back, locked: !lock.auto }; } }
+      if (lock) return mk({ x: lock.cx - lock.w / 2, y: lock.cy - lock.h / 2, w: lock.w, h: lock.h }, { label: lock.auto ? lock.label : 'locked', kind: lock.kind || 'lock', locked: !lock.auto });
+      return null;
     }
   }
   if (cands.length) {
@@ -353,10 +355,16 @@ function detect(ts) {
       const w = weight(c) * (same ? 1.8 : 1);
       if (w > bw) { bw = w; best = c; }
     }
-    if (!subject || best === cur) { pending = null; return best; }
-    if (pending && pending.label === best.label && near(pending, best) < 0.15) pendingN++; else { pending = best; pendingN = 1; }
-    if (pendingN >= 3 || !cur) { pending = null; return best; }
-    return cur;
+    let res;
+    if (!subject || best === cur) { pending = null; res = best; }
+    else {
+      if (pending && near(pending, best) < 0.15) pendingN++; else { pending = best; pendingN = 1; }
+      if (pendingN >= 4 || !cur) { pending = null; res = best; } else res = cur;
+    }
+    // 同一个主体稳定约半秒后自动咬住它，调整构图时不会再跳到别的东西
+    if (subject && near(res, subject) < 0.12) stableN++; else stableN = 0;
+    if (stableN >= 6) { lock = { mode: 'det', auto: true, label: res.label, kind: res.kind, cx: res.cx, cy: res.cy, w: res.w, h: res.h, lost: 0 }; stableN = 0; }
+    return res;
   }
   if (aiOk) return null; // AI 正常但没找到主体：不乱框，提示用户点选
   if (ts - lastSal > 200) {
@@ -370,7 +378,7 @@ function onTap(e) {
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off') return;
-  if (lock && subject && subject.locked) {
+  if (lock && !lock.auto && subject && subject.locked) {
     const b = subject.box; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { lock = null; subject = null; return; }
   }
   let hit = null;
@@ -399,8 +407,8 @@ function chooseTarget(sub, mode) {
 let subject = null, target = null, lastDet = 0, alignedSince = 0, lastShot = 0, aligned = false;
 function smooth(prev, next) {
   if (!next) return null; if (!prev || prev.label !== next.label || near(prev, next) > 0.25) return next;
-  const k = 0.35, o = { ...next };
-  for (const key of ['cx', 'cy', 'w', 'h']) o[key] = prev[key] + (next[key] - prev[key]) * k;
+  const k = 0.3, o = { ...next };
+  for (const key of ['cx', 'cy', 'w', 'h']) { const d = next[key] - prev[key]; o[key] = Math.abs(d) < 0.006 ? prev[key] : prev[key] + d * k; }
   o.box = { x: o.cx - o.w / 2, y: o.cy - o.h / 2, w: o.w, h: o.h };
   return o;
 }
@@ -418,9 +426,14 @@ function frame(ts) {
   if (state.mode !== 'off' && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
     if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 4) subject = null;
-    target = chooseTarget(subject, state.mode);
+    const nt = chooseTarget(subject, state.mode);
+    // 目标点也防抖：只有新目标明显更近时才换，避免调整途中目标点来回跳
+    if (nt && target && subject && nt.rule === target.rule && (nt.x !== target.x || nt.y !== target.y)) {
+      const dNew = Math.hypot(subject.cx - nt.x, subject.cy - nt.y), dOld = Math.hypot(subject.cx - target.x, subject.cy - target.y);
+      target = dNew < dOld * 0.55 ? nt : target;
+    } else target = nt;
   }
-  if (state.mode === 'off') { subject = null; target = null; }
+  if (state.mode === 'off') { subject = null; target = null; lock = null; }
   drawOverlay(ts);
 }
 
@@ -590,7 +603,7 @@ function buildUI() {
   }
   syncSliders();
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
-    state.mode = b.dataset.mode; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    state.mode = b.dataset.mode; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   $('shutter').onclick = capture;
   stage.addEventListener('click', onTap);
