@@ -13,7 +13,8 @@ const I18N = {
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
-    p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁',
+    p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁', p8: '蜂蜜', p9: '抹茶', p10: '暮紫', p11: '极地', p12: '樱粉', p13: '夜墨', p14: '九零', p15: '余烬', p16: '晨雾',
+    highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
@@ -33,7 +34,8 @@ const I18N = {
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
-    p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid',
+    p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid', p8: 'Honey', p9: 'Matcha', p10: 'Dusk', p11: 'Polar', p12: 'Rosé', p13: 'Noir', p14: 'Nineties', p15: 'Ember', p16: 'Mist',
+    highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
@@ -85,16 +87,31 @@ const PARAMS = [
   { key: 'fade', label: '褪色', min: 0, max: 1, step: 0.01, def: 0 },
   { key: 'grain', label: '颗粒', min: 0, max: 1, step: 0.01, def: 0 },
   { key: 'vignette', label: '暗角', min: 0, max: 1, step: 0.01, def: 0 },
+  { key: 'highlights', min: -1, max: 1, step: 0.01, def: 0 },
+  { key: 'shadows', min: -1, max: 1, step: 0.01, def: 0 },
+  { key: 'sharpness', min: 0, max: 1, step: 0.01, def: 0 },
+  { key: 'leak', min: 0, max: 1, step: 0.01, def: 0 },
 ];
+// 分离色调：[阴影 r,g,b, 高光 r,g,b, 强度]，只由滤镜预设决定
+const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
 const PRESETS = [
-  { name: '原片', p: {} },
-  { name: '暖阳', p: { exposure: 0.1, contrast: 1.05, saturation: 1.1, temp: 0.45, fade: 0.1, vignette: 0.25 } },
-  { name: '青橙', p: { contrast: 1.12, saturation: 1.15, temp: 0.15, tint: -0.25, vignette: 0.2 } },
-  { name: '雾灰', p: { exposure: 0.15, contrast: 0.85, saturation: 0.7, fade: 0.55, temp: -0.05 } },
-  { name: '胶片', p: { contrast: 1.08, saturation: 0.9, temp: 0.25, tint: 0.1, fade: 0.3, grain: 0.45, vignette: 0.35 } },
-  { name: '冷蓝', p: { exposure: -0.05, contrast: 1.05, saturation: 0.95, temp: -0.5, vignette: 0.2 } },
-  { name: '墨白', p: { contrast: 1.3, saturation: 0, grain: 0.3, vignette: 0.3 } },
-  { name: '浓郁', p: { contrast: 1.15, saturation: 1.45, vignette: 0.15 } },
+  { p: {} },
+  { p: { exposure: 0.1, contrast: 1.05, saturation: 1.1, temp: 0.45, fade: 0.1, vignette: 0.25 } },
+  { p: { contrast: 1.12, saturation: 1.15, temp: 0.15, tint: -0.25, vignette: 0.2, split: [0.0, 0.35, 0.45, 1.0, 0.6, 0.3, 0.35] } },
+  { p: { exposure: 0.15, contrast: 0.85, saturation: 0.7, fade: 0.55, temp: -0.05, highlights: -0.2 } },
+  { p: { contrast: 1.08, saturation: 0.9, temp: 0.25, tint: 0.1, fade: 0.3, grain: 0.45, vignette: 0.35, split: [0.15, 0.3, 0.3, 1.0, 0.85, 0.6, 0.25] } },
+  { p: { exposure: -0.05, contrast: 1.05, saturation: 0.95, temp: -0.5, vignette: 0.2 } },
+  { p: { contrast: 1.3, saturation: 0, grain: 0.3, vignette: 0.3 } },
+  { p: { contrast: 1.15, saturation: 1.45, vignette: 0.15, sharpness: 0.3 } },
+  { p: { exposure: 0.05, contrast: 1.05, saturation: 1.05, temp: 0.35, fade: 0.15, shadows: 0.15, split: [0.45, 0.25, 0.1, 1.0, 0.9, 0.7, 0.4] } },
+  { p: { exposure: 0.1, contrast: 0.92, saturation: 0.85, temp: -0.05, tint: 0.35, fade: 0.25, split: [0.1, 0.35, 0.25, 0.9, 1.0, 0.8, 0.3] } },
+  { p: { contrast: 1.05, saturation: 1.1, temp: 0.1, tint: -0.35, vignette: 0.3, split: [0.2, 0.15, 0.5, 1.0, 0.6, 0.65, 0.45] } },
+  { p: { exposure: 0.25, contrast: 0.9, saturation: 0.75, temp: -0.35, highlights: 0.1, shadows: 0.2 } },
+  { p: { exposure: 0.15, contrast: 0.9, saturation: 0.9, tint: -0.22, fade: 0.3, split: [0.4, 0.25, 0.35, 1.0, 0.8, 0.85, 0.35] } },
+  { p: { contrast: 1.45, saturation: 0, shadows: -0.3, grain: 0.4, vignette: 0.5, sharpness: 0.25 } },
+  { p: { contrast: 1.0, saturation: 1.15, temp: 0.2, fade: 0.35, grain: 0.5, leak: 0.4, vignette: 0.3 }, date: true },
+  { p: { contrast: 1.2, saturation: 1.1, temp: 0.4, shadows: -0.1, leak: 0.6, vignette: 0.4, split: [0.35, 0.1, 0.05, 1.0, 0.75, 0.45, 0.3] } },
+  { p: { exposure: 0.1, contrast: 0.85, saturation: 0.35, temp: -0.15, fade: 0.4, grain: 0.2 } },
 ];
 const state = {
   params: Object.fromEntries(PARAMS.map((p) => [p.key, p.def])),
@@ -103,6 +120,7 @@ const state = {
   autoShoot: false,
   facing: 'environment',
   grid: true, level: true, crop: true, flipLevel: false,
+  strength: 1, dateStamp: false, border: false,
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
 };
 
@@ -110,21 +128,42 @@ const VS = `attribute vec2 p; varying vec2 uv; uniform float mirror;
 void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p.y*0.5); gl_Position = vec4(p,0.,1.); }`;
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
-uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, seed; uniform vec2 res; uniform vec4 crop;
+uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, strength, seed;
+uniform vec2 res; uniform vec4 crop; uniform vec3 splitS, splitH; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
-  vec3 c = texture2D(tex, crop.xy + uv * crop.zw).rgb;
+  vec2 tuv = crop.xy + uv * crop.zw;
+  vec3 o = texture2D(tex, tuv).rgb;
+  vec3 c = o;
+  if (sharpness > 0.0) {
+    vec2 px = crop.zw / res;
+    vec3 blur = (texture2D(tex, tuv + vec2(px.x, 0.0)).rgb + texture2D(tex, tuv - vec2(px.x, 0.0)).rgb + texture2D(tex, tuv + vec2(0.0, px.y)).rgb + texture2D(tex, tuv - vec2(0.0, px.y)).rgb) * 0.25;
+    c += (c - blur) * sharpness * 1.6;
+  }
   c *= pow(2.0, exposure);
   c.r += temp * 0.08; c.b -= temp * 0.08; c.g += tint * 0.05;
-  c = (c - 0.5) * contrast + 0.5;
   float l = dot(c, vec3(0.299, 0.587, 0.114));
+  c += shadows * 0.35 * (1.0 - l) * (1.0 - l);
+  c += highlights * 0.3 * l * l;
+  c = (c - 0.5) * contrast + 0.5;
+  l = dot(c, vec3(0.299, 0.587, 0.114));
   c = mix(vec3(l), c, saturation);
+  if (splitA > 0.0) {
+    float sl = clamp(l, 0.0, 1.0);
+    c = mix(c, c * 0.6 + splitS * 0.4, splitA * (1.0 - sl) * 0.8);
+    c = mix(c, c * 0.7 + splitH * 0.3, splitA * sl * 0.8);
+  }
   c = c * (1.0 - fade * 0.22) + fade * 0.1;
   vec2 d = uv - 0.5; d.x *= res.x / res.y;
   float v = smoothstep(0.85, 0.25, length(d) / max(1.0, res.x / res.y) * 1.25);
   c *= mix(1.0, v, vignette);
+  if (leak > 0.0) {
+    float lk = smoothstep(0.75, 0.0, distance(uv, vec2(1.05, 0.15))) + 0.6 * smoothstep(0.5, 0.0, distance(uv, vec2(-0.05, 0.95)));
+    c = 1.0 - (1.0 - c) * (1.0 - vec3(1.0, 0.45, 0.15) * lk * leak * 0.8);
+  }
   vec2 g = floor(uv * res / max(1.0, res.y / 1400.0));
   c += (hash(g) - 0.5) * grain * 0.16;
+  c = mix(o, c, strength);
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
@@ -140,13 +179,16 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of ['exposure', 'contrast', 'saturation', 'temp', 'tint', 'fade', 'grain', 'vignette', 'seed', 'res', 'mirror', 'crop']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
   return {
-    canvas, draw(src, w, h, mirror, crop) {
+    canvas, draw(src, w, h, mirror, crop, params, strength) {
+      const P = params || state.params, S = P.split || NO_SPLIT;
       gl.viewport(0, 0, canvas.width, canvas.height);
       const c = crop || [0, 0, 1, 1]; gl.uniform4f(u.crop, c[0], c[1], c[2], c[3]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
-      for (const p of PARAMS) gl.uniform1f(u[p.key], state.params[p.key]);
+      for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
+      gl.uniform1f(u.strength, strength ?? state.strength);
+      gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
       gl.uniform2f(u.res, w, h); gl.uniform1f(u.mirror, mirror ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -657,11 +699,33 @@ function capture() {
   const orig = document.createElement('canvas'); orig.width = vw; orig.height = vh; orig.getContext('2d').drawImage(full, 0, 0);
   let ai = null, note = '';
   if (state.crop) ({ canvas: ai, note } = aiCrop(orig, shotSub, shotTarget, shotTilt));
-  Promise.all([toBlob(orig), ai ? toBlob(ai) : null]).then(([o, a]) => {
+  const o2 = finishPhoto(orig), a2 = ai ? finishPhoto(ai) : null;
+  Promise.all([toBlob(o2), a2 ? toBlob(a2) : null]).then(([o, a]) => {
     lastShots = { orig: o, ai: a, note };
     $('thumb').style.backgroundImage = `url(${URL.createObjectURL(a || o)})`;
     if (!state.autoShoot) openReview();
   });
+}
+// 日期水印、相纸白边
+function finishPhoto(cv) {
+  if (!state.dateStamp && !state.border) return cv;
+  let out = cv;
+  if (state.dateStamp) {
+    const x = cv.getContext('2d'), W = cv.width, H = cv.height, fs = Math.round(Math.min(W, H) * 0.045);
+    const d = new Date(), txt = `'${String(d.getFullYear()).slice(2)}  ${d.getMonth() + 1}  ${d.getDate()}`;
+    x.save(); x.font = `600 ${fs}px "Courier New", ui-monospace, monospace`; x.textAlign = 'right'; x.textBaseline = 'bottom';
+    x.shadowColor = 'rgba(255,110,40,0.9)'; x.shadowBlur = fs * 0.5; x.fillStyle = '#ffb347';
+    x.fillText(txt, W - fs * 1.2, H - fs * 1.0); x.restore();
+  }
+  if (state.border) {
+    const W = out.width, H = out.height, side = Math.round(Math.min(W, H) * 0.045), bottom = Math.round(Math.min(W, H) * 0.16);
+    const b = document.createElement('canvas'); b.width = W + side * 2; b.height = H + side + bottom;
+    const x = b.getContext('2d'); x.fillStyle = '#fbfaf6'; x.fillRect(0, 0, b.width, b.height); x.drawImage(out, side, side);
+    x.fillStyle = '#9a958a'; x.font = `500 ${Math.round(bottom * 0.2)}px Georgia, serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('Evo Camera', b.width / 2, H + side + bottom / 2);
+    out = b;
+  }
+  return out;
 }
 const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
 
@@ -721,14 +785,10 @@ function buildUI() {
   const fwrap = $('filters');
   PRESETS.forEach((pr, i) => {
     const b = document.createElement('button'); b.setAttribute('aria-pressed', String(i === 0));
-    const p = { ...Object.fromEntries(PARAMS.map((x) => [x.key, x.def])), ...pr.p };
-    const sw = document.createElement('span'); sw.className = 'sw';
-    const warm = p.temp * 40, l = 46 + p.exposure * 10 + p.fade * 12, sat = 20 + p.saturation * 35;
-    sw.style.background = `linear-gradient(135deg, hsl(${30 + warm} ${sat}% ${l + 14}%), hsl(${200 - warm * 2 + p.tint * 40} ${sat}% ${l - 8}%))`;
-    if (p.saturation === 0) sw.style.background = 'linear-gradient(135deg,#ddd,#333)';
+    const sw = document.createElement('canvas'); sw.className = 'sw'; sw.width = 100; sw.height = 100;
     const nm = document.createElement('span'); nm.textContent = t('p' + i);
     b.append(sw, nm);
-    b.onclick = () => { state.preset = i; state.params = p; [...fwrap.children].forEach((c, j) => c.setAttribute('aria-pressed', String(j === i))); syncSliders(); };
+    b.onclick = () => selectPreset(i);
     fwrap.append(b);
   });
   const sl = $('sliders');
@@ -739,6 +799,9 @@ function buildUI() {
     row.querySelector('input').oninput = (e) => { state.params[p.key] = +e.target.value; $('o_' + p.key).textContent = (+e.target.value).toFixed(2); };
   }
   syncSliders();
+  $('s_strength').oninput = (e) => { state.strength = +e.target.value; $('o_strength').textContent = Math.round(state.strength * 100) + '%'; };
+  $('optDate').onchange = (e) => { state.dateStamp = e.target.checked; };
+  $('optBorder').onchange = (e) => { state.border = e.target.checked; };
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
     state.mode = b.dataset.mode; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
@@ -770,6 +833,27 @@ function buildUI() {
   $('revSave').onclick = () => save([reviewIdx === 1 ? lastShots.ai : lastShots.orig]);
   $('revSaveBoth').onclick = () => save([lastShots.orig, lastShots.ai]);
 }
+function presetParams(i) { return { ...Object.fromEntries(PARAMS.map((x) => [x.key, x.def])), split: NO_SPLIT, ...PRESETS[i].p }; }
+function selectPreset(i) {
+  state.preset = i; state.params = presetParams(i);
+  if (PRESETS[i].date !== undefined) { state.dateStamp = PRESETS[i].date; $('optDate').checked = state.dateStamp; }
+  [...$('filters').children].forEach((c, j) => c.setAttribute('aria-pressed', String(j === i)));
+  syncSliders(); toast(t('p' + i));
+}
+// 滤镜缩略图：用当前取景画面实时预览每一款滤镜的效果
+let swatchGL = null;
+function updateSwatches() {
+  if (!video.videoWidth || $('filters').offsetParent === null) return;
+  try {
+    if (!swatchGL) { const c = document.createElement('canvas'); c.width = 100; c.height = 100; swatchGL = makeGL(c, true); }
+    const r = srcRect(), m = Math.min(r.sw, r.sh);
+    const crop = [(r.sx + (r.sw - m) / 2) / r.vw, (r.sy + (r.sh - m) / 2) / r.vh, m / r.vw, m / r.vh];
+    [...$('filters').children].forEach((b, i) => {
+      swatchGL.draw(video, 100, 100, state.facing === 'user', crop, presetParams(i), 1);
+      b.firstChild.getContext('2d').drawImage(swatchGL.canvas, 0, 0);
+    });
+  } catch (e) { /* 缩略图失败不影响拍照 */ }
+}
 function syncSliders() {
   for (const p of PARAMS) { const v = state.params[p.key]; $('s_' + p.key).value = v; $('o_' + p.key).textContent = v.toFixed(2); }
 }
@@ -787,6 +871,7 @@ $('btnStart').onclick = async () => {
     await findLenses();
     renderLenses();
     view = makeGL(viewCv, false);
+    setTimeout(updateSwatches, 800); setInterval(updateSwatches, 2500);
     $('start').hidden = true;
     requestAnimationFrame(frame);
     loadModels();
