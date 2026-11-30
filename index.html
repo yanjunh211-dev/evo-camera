@@ -85,6 +85,9 @@
   #btnFlash.off #flashSlash { display: inline; }
   .pillbtn { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 13px; font-weight: 600; font-family: var(--mono); }
   #lenses { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(20,20,18,0.35); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  #dial { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 150px; pointer-events: none; }
+  #lenses { touch-action: none; z-index: 2; }
+  #lenses.dialing { opacity: 0; }
   #lenses button { width: 34px; height: 34px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.25); }
   #lenses button[aria-pressed="true"] { width: auto; min-width: 40px; padding: 0 8px; border-radius: 999px; background: rgba(255,255,255,0.9); color: #1f1e1b; font-size: 12px; }
   #countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; font-weight: 700; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,0.45); pointer-events: none; font-family: var(--serif); }
@@ -197,6 +200,7 @@
     <div id="hint"></div>
     <div id="engine"></div>
     <div id="score"></div>
+    <canvas id="dial" hidden></canvas>
     <div id="lenses" role="group" data-i18n-label="zoom"></div>
     <div id="countdown" hidden></div>
     <div id="toast" hidden></div>

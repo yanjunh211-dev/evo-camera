@@ -206,7 +206,7 @@ let stream = null, view = null;
 let lenses = {}, teleX = 5, torchOK = false;
 // hw：用系统的多镜头虚拟相机 + 硬件变焦时，切换镜头是平滑的，不用重开相机
 let hw = null; // { min, max, ultra }，ultra 表示变焦 1.0 对应超广角
-const MAX_ZOOM = 10;
+const MAX_ZOOM = 25; // 和 iPhone 原相机一样最多 25×
 async function findLenses() {
   // iPhone 的后置镜头在网页里会以不同设备出现（广角 / 超广角 / 长焦）
   try {
@@ -267,17 +267,98 @@ function zoomStops() {
   if (state.facing === 'user') return [1, 2];
   const s = []; if (lenses.ultra || hw) s.push(0.5); s.push(1, 2); s.push(lenses.tele || (hw && hw.max >= 8) ? teleX : 3); return s;
 }
+// 倍数按钮：和 iPhone 原相机一样，当前那颗显示精确倍数（如 1.6×），其余显示 .5 / 2 / 5
+const fmtZ = (z) => (Math.round(z * 10) / 10).toString().replace(/^0\./, '0.');
 function renderLenses() {
-  const el = $('lenses'); el.textContent = '';
-  const stops = zoomStops(); let active = stops[0];
-  for (const z of stops) if (state.zoom >= z - 0.01) active = z;
-  for (const z of stops) {
-    const b = document.createElement('button'); const on = z === active;
-    b.setAttribute('aria-pressed', String(on));
-    b.textContent = on ? (Math.round(state.zoom * 10) / 10) + '×' : (z < 1 ? '.5' : z);
-    b.onclick = (e) => { e.stopPropagation(); setZoom(z); };
-    el.append(b);
+  const el = $('lenses'), stops = zoomStops();
+  if (el.dataset.stops !== stops.join(',')) {
+    el.textContent = ''; el.dataset.stops = stops.join(',');
+    for (const z of stops) { const b = document.createElement('button'); b.dataset.z = z; el.append(b); }
   }
+  let active = stops[0];
+  for (const z of stops) if (state.zoom >= z - 0.01) active = z;
+  for (const b of el.children) {
+    const z = +b.dataset.z, on = z === active;
+    b.setAttribute('aria-pressed', String(on));
+    b.textContent = on ? fmtZ(state.zoom) + '×' : (z < 1 ? '.5' : String(z));
+  }
+  drawDial();
+}
+const minZoom = () => (hw || lenses.ultra) && state.facing === 'environment' ? 0.5 : 1;
+// 平滑过渡到目标倍数（按对数插值，看起来匀速）
+let zoomAnim = 0;
+function animateZoom(to) {
+  to = Math.max(minZoom(), Math.min(MAX_ZOOM, to));
+  if (!hw) return setZoom(to); // 不支持硬件变焦时换镜头要重开相机，没法做动画
+  cancelAnimationFrame(zoomAnim);
+  const from = state.zoom, t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 260), e = 1 - Math.pow(1 - k, 3);
+    state.zoom = from * Math.pow(to / from, e); applyHwZoom(state.zoom); renderLenses();
+    if (k < 1) zoomAnim = requestAnimationFrame(step);
+  };
+  zoomAnim = requestAnimationFrame(step);
+}
+function liveZoom(z) {
+  z = Math.max(minZoom(), Math.min(MAX_ZOOM, z));
+  if (hw) { state.zoom = z; applyHwZoom(z); }
+  else { // 只在当前镜头内做数码变焦，松手后再决定要不要换镜头
+    const base = state.lens === 'ultra' ? 0.5 : state.lens === 'tele' ? teleX : 1;
+    state.dzoom = Math.max(1, z / base); state.zoom = base * state.dzoom;
+  }
+  renderLenses();
+}
+
+// 变焦转盘：按住倍数按钮左右拖，或双指缩放时出现
+let dialOn = false, dialHide = 0;
+function showDial(on) {
+  clearTimeout(dialHide);
+  if (on) { dialOn = true; $('dial').hidden = false; $('lenses').classList.add('dialing'); drawDial(); }
+  else dialHide = setTimeout(() => { dialOn = false; $('dial').hidden = true; $('lenses').classList.remove('dialing'); }, 900);
+}
+function drawDial() {
+  if (!dialOn) return;
+  const cv = $('dial'), dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+  const cx = W / 2, R = W * 0.72, cy = R + 40; // 大圆弧，只露出顶部
+  x.fillStyle = 'rgba(15,15,14,0.55)'; x.beginPath(); x.arc(cx, cy, R + 8, 0, Math.PI * 2); x.fill();
+  const span = 0.36; // 每个 2 倍对应的弧度
+  const ang = (z) => -Math.PI / 2 + (Math.log2(z) - Math.log2(state.zoom)) * span;
+  x.lineCap = 'round';
+  for (let lz = Math.log2(minZoom()); lz <= Math.log2(MAX_ZOOM) + 1e-6; lz += 0.1) {
+    const z = Math.pow(2, lz), a = ang(z); if (a < -Math.PI * 0.95 || a > -Math.PI * 0.05) continue;
+    const major = [0.5, 1, 2, 5, 10, 25].some((m) => Math.abs(m - z) / m < 0.035);
+    const len = major ? 14 : 7;
+    x.strokeStyle = major ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.45)'; x.lineWidth = major ? 2 : 1;
+    x.beginPath(); x.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); x.lineTo(cx + Math.cos(a) * (R - len), cy + Math.sin(a) * (R - len)); x.stroke();
+  }
+  x.fillStyle = '#fff'; x.font = '600 12px -apple-system, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (const m of [0.5, 1, 2, 5, 10, 25]) {
+    if (m < minZoom() - 1e-6) continue; const a = ang(m); if (a < -Math.PI * 0.95 || a > -Math.PI * 0.05) continue;
+    x.fillText(m < 1 ? '.5' : String(m), cx + Math.cos(a) * (R - 28), cy + Math.sin(a) * (R - 28));
+  }
+  // 中间指针和当前倍数
+  x.fillStyle = '#ffd25a'; x.beginPath(); x.moveTo(cx - 6, cy - R - 2); x.lineTo(cx + 6, cy - R - 2); x.lineTo(cx, cy - R + 8); x.fill();
+  x.font = '700 14px -apple-system, sans-serif'; x.fillText(fmtZ(state.zoom) + '×', cx, cy - R - 14);
+}
+let lensDrag = null;
+function onLensDown(e) {
+  e.stopPropagation();
+  lensDrag = { x: e.clientX, z: state.zoom, moved: false, btn: e.target.closest('button'), timer: setTimeout(() => { if (lensDrag) { lensDrag.moved = true; showDial(true); } }, 350) };
+  $('lenses').setPointerCapture(e.pointerId);
+}
+function onLensMove(e) {
+  if (!lensDrag) return;
+  const dx = e.clientX - lensDrag.x;
+  if (!lensDrag.moved && Math.abs(dx) > 8) { lensDrag.moved = true; showDial(true); }
+  if (lensDrag.moved) liveZoom(lensDrag.z * Math.pow(2, -dx / 70)); // 往左拖放大，往右拖缩小
+}
+function onLensUp(e) {
+  if (!lensDrag) return; clearTimeout(lensDrag.timer);
+  const d = lensDrag; lensDrag = null;
+  if (d.moved) { showDial(false); if (!hw) setZoom(state.zoom); }
+  else if (d.btn) animateZoom(+d.btn.dataset.z); // 点按钮：平滑切到这个倍数（再点一次当前按钮会回到整数倍）
 }
 let hwPending = null, hwBusy = false;
 function applyHwZoom(z) {
@@ -340,12 +421,9 @@ function onTouchStart(e) { if (e.touches.length === 2) { const [a, b] = e.touche
 function onTouchMove(e) {
   if (!pinch || e.touches.length !== 2) return; e.preventDefault();
   const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-  if (hw) { state.zoom = Math.max(0.5, Math.min(MAX_ZOOM, pinch.zz * d / pinch.d)); applyHwZoom(state.zoom); renderLenses(); return; }
-  state.dzoom = Math.max(1, Math.min(8, pinch.z * d / pinch.d));
-  state.zoom = state.dzoom * (state.lens === 'ultra' ? 0.5 : state.lens === 'tele' ? teleX : 1);
-  renderLenses();
+  showDial(true); liveZoom(pinch.zz * d / pinch.d);
 }
-function onTouchEnd(e) { if (pinch && e.touches.length < 2) { pinch = null; pinchedAt = performance.now(); } }
+function onTouchEnd(e) { if (pinch && e.touches.length < 2) { pinch = null; pinchedAt = performance.now(); showDial(false); if (!hw) setZoom(state.zoom); } }
 
 // 取景画布按视频比例完整显示（所见即所拍）
 const stage = $('stage'), viewCv = $('view'), ov = $('overlay'), octx = ov.getContext('2d');
@@ -934,6 +1012,11 @@ function buildUI() {
     setTorch(state.flash === 'torch'); syncTopBar(); toast(t('flash_' + state.flash));
   };
   $('btnTimer').onclick = () => { state.timer = state.timer === 0 ? 3 : state.timer === 3 ? 10 : 0; syncTopBar(); toast(state.timer ? t('timerOn', state.timer) : t('timerOff')); };
+  $('lenses').addEventListener('pointerdown', onLensDown);
+  $('lenses').addEventListener('pointermove', onLensMove);
+  $('lenses').addEventListener('pointerup', onLensUp);
+  $('lenses').addEventListener('pointercancel', onLensUp);
+  $('lenses').addEventListener('click', (e) => e.stopPropagation());
   $('btnRatio').onclick = () => {
     if (rec) return;
     const keys = Object.keys(RATIOS); state.ratio = keys[(keys.indexOf(state.ratio) + 1) % keys.length];
