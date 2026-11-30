@@ -15,7 +15,7 @@ const I18N = {
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
     p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
-    searching: '寻找主体中…', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
+    searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
     move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
     ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人脸放上三分点', rulePerson: '人物靠三分线', ruleThirds: '三分点', pts: '分',
     face: '人脸', subject: '主体', autoOn: '到位自动拍', longPress: '长按图片也可以存到相册',
@@ -34,7 +34,7 @@ const I18N = {
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
     p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
-    searching: 'Looking for a subject…', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
+    searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
     move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
     ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'face on upper third', rulePerson: 'person on a third', ruleThirds: 'thirds point', pts: ' pts',
     face: 'face', subject: 'subject', autoOn: 'Auto shoot on', longPress: 'You can also long-press the image to save it',
@@ -203,7 +203,8 @@ async function enableMotion() {
 // ---------- 主体识别 ----------
 // AI 模型在后台线程（detect-worker.js）里跑；主线程只负责把缩小的画面送过去
 let worker = null, workerReady = false, workerBusy = false, detInterval = 120, lastSent = 0, frameId = 0;
-let aiRaw = null; // worker 最近一次的识别结果（视频归一化坐标，未镜像）
+let aiFaces = [], aiObjs = []; // worker 最近的识别候选（视频归一化坐标，未镜像）
+let aiOk = false; // AI 模型可用
 const detCv = document.createElement('canvas');
 const detCtx = detCv.getContext('2d');
 function loadModels() {
@@ -213,16 +214,16 @@ function loadModels() {
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'ready') {
-      workerReady = true; engineKey = m.stage === 'face' ? 'engFaceLoading' : 'engBoth';
+      workerReady = true; aiOk = true; engineKey = m.stage === 'face' ? 'engFaceLoading' : 'engBoth';
       $('engine').textContent = t('engine') + t(engineKey);
       if (m.stage === 'face') engineKey = 'engFace';
     } else if (m.type === 'result') {
       workerBusy = false;
-      if (m.res !== undefined) aiRaw = m.res;
+      if (m.res) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
       detInterval = Math.min(400, Math.max(100, m.ms * 1.3)); // 手机忙时自动放慢识别频率
     } else if (m.type === 'error') {
       console.warn('AI 模型加载失败，改用简易识别', m.message);
-      worker.terminate(); worker = null; workerReady = false;
+      worker.terminate(); worker = null; workerReady = false; aiOk = engineKey === 'engFace';
       if (engineKey !== 'engFace') engineKey = 'engSal';
       $('engine').textContent = t('engine') + t(engineKey);
     }
@@ -234,16 +235,16 @@ async function sendFrame(ts) {
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
   lastSent = ts; workerBusy = true;
   try {
-    const k = 448 / Math.max(vw, vh);
+    const k = 512 / Math.max(vw, vh);
     const w = Math.round(vw * k), h = Math.round(vh * k);
     if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
     detCtx.drawImage(video, 0, 0, w, h);
     const bitmap = await createImageBitmap(detCv);
-    worker.postMessage({ type: 'frame', id: ++frameId, bitmap, lastKind: aiRaw && aiRaw.kind }, [bitmap]);
+    worker.postMessage({ type: 'frame', id: ++frameId, bitmap, hasFace: aiFaces.length > 0 }, [bitmap]);
   } catch (e) { workerBusy = false; }
 }
 
-const labelName = (k) => (lang === 'zh' ? (I18N.zh.labels[k] || (k === 'face' ? '人脸' : k === 'subject' ? '主体' : k)) : k);
+const labelName = (k) => (k === 'locked' ? t('locked') : lang === 'zh' ? (I18N.zh.labels[k] || (k === 'face' ? '人脸' : k === 'subject' ? '主体' : k)) : k);
 const COL = { accent: '#e07a52', ok: '#4fd17f' }; // 画在照片上的颜色，两种主题下都清楚
 const IGNORE = new Set(['dining table', 'bed', 'couch', 'tv', 'refrigerator', 'oven', 'sink', 'toilet']);
 const salCv = document.createElement('canvas'); salCv.width = 48; salCv.height = 48;
@@ -275,18 +276,108 @@ function saliency() {
 }
 
 let lastSal = 0, salCache = null;
-function detect(ts) {
-  if (aiRaw) {
-    const b = { ...aiRaw };
-    if (state.facing === 'user') b.x = 1 - b.x - b.w;
-    return { cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, label: b.label, kind: b.kind, box: { x: b.x, y: b.y, w: b.w, h: b.h } };
+const mk = (b, extra) => ({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, box: { x: b.x, y: b.y, w: b.w, h: b.h }, ...extra });
+function candidates() {
+  const mir = state.facing === 'user';
+  return aiFaces.concat(aiObjs).map((d) => mk({ x: mir ? 1 - d.x - d.w : d.x, y: d.y, w: d.w, h: d.h }, { label: d.label, kind: d.kind, score: d.score }));
+}
+const near = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
+function weight(c) {
+  const area = c.w * c.h, dx = c.cx - 0.5, dy = c.cy - 0.5;
+  const kindW = c.kind === 'face' ? (area > 0.003 ? 3 : 1.2) : c.kind === 'person' ? 1.6 : 1;
+  return kindW * c.score * Math.sqrt(area) * (1 - 0.7 * (dx * dx + dy * dy));
+}
+
+// ---- 点选主体后的跟踪 ----
+// lock.mode = 'det'：跟着同类识别框走；'track'：画面里没有识别框时，用小图模板匹配跟踪
+let lock = null;
+const trCv = document.createElement('canvas'), trCtx = trCv.getContext('2d', { willReadFrequently: true });
+const TR_W = 96, TPL = 12, SR = 9;
+function grayFrame() {
+  const h = Math.round(TR_W * video.videoHeight / video.videoWidth);
+  if (trCv.width !== TR_W || trCv.height !== h) { trCv.width = TR_W; trCv.height = h; }
+  trCtx.drawImage(video, 0, 0, TR_W, h);
+  const d = trCtx.getImageData(0, 0, TR_W, h).data, g = new Float32Array(TR_W * h);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  if (state.facing === 'user') for (let y = 0; y < h; y++) g.subarray(y * TR_W, y * TR_W + TR_W).reverse();
+  return { g, w: TR_W, h };
+}
+function cutTpl(f, px, py) {
+  const t = new Float32Array(TPL * TPL); let m = 0;
+  for (let y = 0; y < TPL; y++) for (let x = 0; x < TPL; x++) { const v = f.g[(py + y) * f.w + px + x]; t[y * TPL + x] = v; m += v; }
+  m /= t.length; for (let i = 0; i < t.length; i++) t[i] -= m;
+  return t;
+}
+function startTrack(cx, cy, w, h) {
+  const f = grayFrame();
+  const px = Math.max(0, Math.min(f.w - TPL, Math.round(cx * f.w - TPL / 2))), py = Math.max(0, Math.min(f.h - TPL, Math.round(cy * f.h - TPL / 2)));
+  lock = { mode: 'track', tpl: cutTpl(f, px, py), px, py, w, h, lost: 0, cx, cy };
+}
+function stepTrack() {
+  const f = grayFrame(); let best = Infinity, bx = lock.px, by = lock.py;
+  for (let oy = -SR; oy <= SR; oy++) for (let ox = -SR; ox <= SR; ox++) {
+    const px = lock.px + ox, py = lock.py + oy; if (px < 0 || py < 0 || px > f.w - TPL || py > f.h - TPL) continue;
+    let m = 0; for (let y = 0; y < TPL; y++) for (let x = 0; x < TPL; x++) m += f.g[(py + y) * f.w + px + x];
+    m /= TPL * TPL; let sad = 0;
+    for (let y = 0; y < TPL; y++) for (let x = 0; x < TPL; x++) sad += Math.abs(f.g[(py + y) * f.w + px + x] - m - lock.tpl[y * TPL + x]);
+    sad += (ox * ox + oy * oy) * 2; // 偏向小幅移动
+    if (sad < best) { best = sad; bx = px; by = py; }
   }
-  // 没有 AI 结果时用简易显著性检测（很轻，但也限制频率）
+  if (best / (TPL * TPL) > 28) { if (++lock.lost > 15) lock = null; return; }
+  lock.lost = 0; lock.px = bx; lock.py = by;
+  const nt = cutTpl(f, bx, by); for (let i = 0; i < nt.length; i++) lock.tpl[i] = lock.tpl[i] * 0.9 + nt[i] * 0.1;
+  lock.cx = (bx + TPL / 2) / f.w; lock.cy = (by + TPL / 2) / f.h;
+}
+
+let pending = null, pendingN = 0;
+function detect(ts) {
+  const cands = candidates();
+  if (lock) {
+    if (lock.mode === 'det') {
+      let best = null, bd = 0.22;
+      for (const c of cands) { const d = near(c, lock) * (c.label === lock.label ? 1 : 2); if (d < bd) { bd = d; best = c; } }
+      if (best) { lock.cx = best.cx; lock.cy = best.cy; lock.lost = 0; return { ...best, locked: true }; }
+      if (++lock.lost > 6) startTrack(lock.cx, lock.cy, lock.w, lock.h); else return subject;
+    }
+    if (lock && lock.mode === 'track') {
+      stepTrack();
+      if (lock) return mk({ x: lock.cx - lock.w / 2, y: lock.cy - lock.h / 2, w: lock.w, h: lock.h }, { label: 'locked', kind: 'lock', locked: true });
+    }
+  }
+  if (cands.length) {
+    // 防抖：当前主体加分；换主体需要连续 3 次胜出
+    let best = null, bw = 0, cur = null;
+    for (const c of cands) {
+      const same = subject && subject.label === c.label && near(c, subject) < 0.15;
+      if (same && (!cur || near(c, subject) < near(cur, subject))) cur = c;
+      const w = weight(c) * (same ? 1.8 : 1);
+      if (w > bw) { bw = w; best = c; }
+    }
+    if (!subject || best === cur) { pending = null; return best; }
+    if (pending && pending.label === best.label && near(pending, best) < 0.15) pendingN++; else { pending = best; pendingN = 1; }
+    if (pendingN >= 3 || !cur) { pending = null; return best; }
+    return cur;
+  }
+  if (aiOk) return null; // AI 正常但没找到主体：不乱框，提示用户点选
   if (ts - lastSal > 200) {
     lastSal = ts; salCache = saliency();
     if (salCache) salCache.box = { x: salCache.cx - salCache.w / 2, y: salCache.cy - salCache.h / 2, w: salCache.w, h: salCache.h };
   }
   return salCache;
+}
+
+function onTap(e) {
+  const r = ov.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off') return;
+  if (lock && subject && subject.locked) {
+    const b = subject.box; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { lock = null; subject = null; return; }
+  }
+  let hit = null;
+  for (const c of candidates()) { const b = c.box; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (!hit || c.w * c.h < hit.w * hit.h)) hit = c; }
+  if (hit) { lock = { mode: 'det', label: hit.label, cx: hit.cx, cy: hit.cy, w: hit.w, h: hit.h, lost: 0 }; subject = { ...hit, locked: true }; }
+  else { const s = 0.22, ar = box.w / box.h; startTrack(x, y, s, s * ar); subject = null; }
+  if (navigator.vibrate) navigator.vibrate(10);
 }
 
 // ---------- 构图规则 ----------
@@ -307,8 +398,8 @@ function chooseTarget(sub, mode) {
 // ---------- 主循环 ----------
 let subject = null, target = null, lastDet = 0, alignedSince = 0, lastShot = 0, aligned = false;
 function smooth(prev, next) {
-  if (!next) return null; if (!prev || prev.label !== next.label) return next;
-  const k = 0.45, o = { ...next };
+  if (!next) return null; if (!prev || prev.label !== next.label || near(prev, next) > 0.25) return next;
+  const k = 0.35, o = { ...next };
   for (const key of ['cx', 'cy', 'w', 'h']) o[key] = prev[key] + (next[key] - prev[key]) * k;
   o.box = { x: o.cx - o.w / 2, y: o.cy - o.h / 2, w: o.w, h: o.h };
   return o;
@@ -326,7 +417,7 @@ function frame(ts) {
   if (state.mode !== 'off') sendFrame(ts);
   if (state.mode !== 'off' && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
-    if (s) { missCount = 0; subject = smooth(subject, s); } else if (++missCount > 5) subject = null;
+    if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 4) subject = null;
     target = chooseTarget(subject, state.mode);
   }
   if (state.mode === 'off') { subject = null; target = null; }
@@ -355,7 +446,7 @@ function drawOverlay(ts) {
   }
   let hint = '', ok = false, score = null;
   if (state.mode === 'off') hint = lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
-  else if (!subject) hint = t('searching');
+  else if (!subject) hint = aiOk ? t('noSubject') : t('searching');
   else {
     const b = subject.box;
     const dx = subject.cx - target.x, dy = subject.cy - target.y, dist = Math.hypot(dx, dy);
@@ -386,7 +477,7 @@ function drawOverlay(ts) {
       const area = subject.w * subject.h;
       if (subject.kind !== 'face' && area < 0.02) hint += t('closer');
     } else hint = t('straighten', Math.abs(tilt).toFixed(1));
-    $('score').textContent = `${labelName(subject.label)} · ${t(target.rule)} · ${score}${t('pts')}`;
+    $('score').textContent = `${subject.locked ? '🔒 ' : ''}${labelName(subject.label)} · ${t(target.rule)} · ${score}${t('pts')}`;
   }
   if (state.mode === 'off' || !subject) $('score').textContent = '';
   const h = $('hint'); h.textContent = hint; h.hidden = !hint; h.classList.toggle('ok', ok);
@@ -502,11 +593,12 @@ function buildUI() {
     state.mode = b.dataset.mode; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   $('shutter').onclick = capture;
+  stage.addEventListener('click', onTap);
   $('thumb').onclick = openReview;
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
-  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; subject = null; aiRaw = null; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
+  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('revClose').onclick = () => { $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };

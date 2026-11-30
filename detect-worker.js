@@ -6,49 +6,43 @@ importScripts('./lib/vision_bundle_cjs.js');
 const { FilesetResolver, FaceDetector, ObjectDetector } = self.exports;
 
 let face = null, obj = null, frameNo = 0, lastTs = 0;
-const IGNORE = new Set(['dining table', 'bed', 'couch', 'tv', 'refrigerator', 'oven', 'sink', 'toilet']);
+const IGNORE = new Set(['dining table', 'bed', 'couch', 'tv', 'refrigerator', 'oven', 'sink', 'toilet', 'traffic light']);
 
 async function init() {
   const base = new URL('./', self.location.href).href;
   const fs = await FilesetResolver.forVisionTasks(base + 'lib/wasm');
   face = await FaceDetector.createFromOptions(fs, {
     baseOptions: { modelAssetPath: base + 'models/blaze_face_short_range.tflite', delegate: 'CPU' },
-    runningMode: 'VIDEO', minDetectionConfidence: 0.5,
+    runningMode: 'VIDEO', minDetectionConfidence: 0.6,
   });
   postMessage({ type: 'ready', stage: 'face' });
   obj = await ObjectDetector.createFromOptions(fs, {
-    baseOptions: { modelAssetPath: base + 'models/efficientdet_lite0.tflite', delegate: 'CPU' },
-    runningMode: 'VIDEO', scoreThreshold: 0.35, maxResults: 5,
+    baseOptions: { modelAssetPath: base + 'models/efficientdet_lite2.tflite', delegate: 'CPU' },
+    runningMode: 'VIDEO', scoreThreshold: 0.4, maxResults: 8,
   });
   postMessage({ type: 'ready', stage: 'both' });
 }
 
-function run(bmp, lastKind) {
+// 返回所有候选：faces 每帧都有；objs 为 undefined 表示这一帧没跑物体检测
+function run(bmp, hasFace) {
   const W = bmp.width, H = bmp.height;
   let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
   const norm = (bb) => ({ x: bb.originX / W, y: bb.originY / H, w: bb.width / W, h: bb.height / H });
   frameNo++;
+  const out = { faces: [], objs: undefined };
   if (face) {
-    const r = face.detectForVideo(bmp, ts);
-    if (r.detections.length) {
-      const b = r.detections.map((d) => norm(d.boundingBox)).sort((a, c) => c.w * c.h - a.w * a.h)[0];
-      return { label: 'face', kind: 'face', ...b };
-    }
+    for (const d of face.detectForVideo(bmp, ts).detections) out.faces.push({ ...norm(d.boundingBox), label: 'face', kind: 'face', score: d.categories[0]?.score ?? 0.8 });
   }
-  // 物体检测比较重：上一帧是人脸时隔帧才跑，避免抖动的同时省电
-  if (obj && (lastKind !== 'face' || frameNo % 3 === 0)) {
-    const r = obj.detectForVideo(bmp, ts + 0.5);
-    let best = null, bs = 0;
-    for (const d of r.detections) {
+  // 画面里有人脸时，物体检测隔帧跑，省电
+  if (obj && (!hasFace || frameNo % 3 === 0)) {
+    out.objs = [];
+    for (const d of obj.detectForVideo(bmp, ts + 0.5).detections) {
       const c = d.categories[0]; if (!c || IGNORE.has(c.categoryName)) continue;
-      const b = norm(d.boundingBox); const area = b.w * b.h; if (area > 0.85) continue;
-      const dx = b.x + b.w / 2 - 0.5, dy = b.y + b.h / 2 - 0.5;
-      const sc = c.score * Math.sqrt(area) * (1 - 0.6 * (dx * dx + dy * dy)) * (c.categoryName === 'person' ? 1.5 : 1);
-      if (sc > bs) { bs = sc; best = { label: c.categoryName, kind: c.categoryName === 'person' ? 'person' : 'obj', ...b }; }
+      const b = norm(d.boundingBox); if (b.w * b.h > 0.9) continue;
+      out.objs.push({ ...b, label: c.categoryName, kind: c.categoryName === 'person' ? 'person' : 'obj', score: c.score });
     }
-    return best;
   }
-  return undefined; // 本帧没跑物体检测，沿用上一次结果
+  return out;
 }
 
 self.onmessage = (e) => {
@@ -56,7 +50,7 @@ self.onmessage = (e) => {
   if (m.type === 'frame') {
     const t0 = performance.now();
     let res = null;
-    try { res = run(m.bitmap, m.lastKind); } catch (err) { res = null; }
+    try { res = run(m.bitmap, m.hasFace); } catch (err) { res = null; }
     m.bitmap.close();
     postMessage({ type: 'result', id: m.id, res, ms: performance.now() - t0 });
   }
