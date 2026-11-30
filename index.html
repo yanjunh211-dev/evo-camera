@@ -128,6 +128,15 @@
   #review { position: fixed; inset: 0; background: var(--bg); z-index: 30; display: flex; flex-direction: column; padding: calc(10px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)); gap: 10px; }
   #review header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   #review header > button { color: var(--accent); font-size: 15px; font-weight: 600; }
+  .capmode { display: flex; justify-content: center; padding: 0 0 8px; }
+  .capmode .seg button { padding: 4px 14px; font-size: 12px; }
+  #shutter.rec::after { border-radius: 10px; width: 30px; height: 30px; background: #d6453d; }
+  #recTime { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: #d6453d; color: #fff; font-family: var(--mono); font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 8px; }
+  #review .nav { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  #review .nav button { width: 30px; height: 30px; border-radius: 50%; background: var(--chip); font-size: 18px; line-height: 1; color: var(--fg); }
+  #review .nav button:disabled { opacity: 0.35; }
+  #reviewVid { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6px; }
+  #editFilters { padding-left: 0; padding-right: 0; }
   #reviewImg { flex: 1; min-height: 0; width: 100%; object-fit: contain; -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
   .note { font-size: 12px; color: var(--muted); text-align: center; }
   .actions { display: flex; gap: 10px; }
@@ -165,6 +174,10 @@
     </button>
     <button class="pillbtn" id="btnRatio" data-i18n-label="ratio">3:4</button>
     <div class="spacer"></div>
+    <button class="iconbtn" id="btnImport" data-i18n-label="import">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></svg>
+    </button>
+    <input type="file" id="fileImport" accept="image/*" hidden>
     <button class="iconbtn" id="btnFlip" data-i18n-label="flip">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13a2.5 2.5 0 0 1 4.3-1.7M14.5 13a2.5 2.5 0 0 1-4.3 1.7"/><path d="M13.8 9.6v1.8h-1.8M10.2 16.4v-1.8h1.8"/></svg>
     </button>
@@ -187,11 +200,13 @@
     <div id="lenses" role="group" data-i18n-label="zoom"></div>
     <div id="countdown" hidden></div>
     <div id="toast" hidden></div>
+    <div id="recTime" hidden></div>
     <div id="flash"></div>
   </div>
 
   <div class="bottom">
     <div class="filters" id="filters" role="group" data-i18n-label="filtersLabel"></div>
+    <div class="capmode"><div class="seg" id="capSeg"><button data-cap="photo" aria-pressed="true" data-i18n="photo"></button><button data-cap="video" aria-pressed="false" data-i18n="video"></button></div></div>
     <div class="controls">
       <div class="l"><button id="thumb" data-i18n-label="lastPhoto"></button></div>
       <div>
@@ -232,12 +247,15 @@
 <div id="review" hidden>
   <header>
     <button id="revClose" data-i18n="back"></button>
-    <div class="seg">
+    <div class="nav"><button id="revPrev" aria-label="Previous">‹</button><span id="revCount"></span><button id="revNext" aria-label="Next">›</button></div>
+    <div class="seg" id="revTabs">
       <button id="tabOrig" aria-pressed="false" data-i18n="original"></button>
       <button id="tabAi" aria-pressed="true" data-i18n="aiVersion"></button>
     </div>
   </header>
   <img id="reviewImg" alt="">
+  <video id="reviewVid" playsinline controls hidden></video>
+  <div class="filters" id="editFilters" hidden></div>
   <div class="note" id="revNote"></div>
   <div class="actions">
     <button id="revSave" data-i18n="saveThis"></button>

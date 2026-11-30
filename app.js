@@ -17,6 +17,7 @@ const I18N = {
     highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
+    import: '从相册导入', photo: '拍照', video: '录像', importing: '正在处理照片…', importFail: '这张照片打不开', noRecord: '这个浏览器不支持录像', videoNote: '带滤镜的视频',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
     move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
     ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人像居中略偏上', rulePerson: '远景人物放三分线', rulePersonBig: '人物居中', ruleGroup: '多人合影整体居中', ruleAnimal: '动物放三分线', ruleVehicle: '交通工具放三分线', ruleFood: '静物居中', ruleTall: '竖长主体居中', ruleThirds: '三分点', pts: '分',
@@ -38,6 +39,7 @@ const I18N = {
     highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
+    import: 'Import from Photos', photo: 'Photo', video: 'Video', importing: 'Processing photo…', importFail: 'Couldn’t open this photo', noRecord: 'This browser can’t record video', videoNote: 'Video with filter',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
     move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
     ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'portrait, centered a bit high', rulePerson: 'distant person on a third', rulePersonBig: 'person centered', ruleGroup: 'group centered', ruleAnimal: 'animal on a third', ruleVehicle: 'vehicle on a third', ruleFood: 'still life centered', ruleTall: 'tall subject centered', ruleThirds: 'thirds point', pts: ' pts',
@@ -55,7 +57,7 @@ function applyLang() {
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-label]').forEach((el) => el.setAttribute('aria-label', t(el.dataset.i18nLabel)));
-  document.querySelectorAll('#filters button').forEach((b, i) => { b.lastChild.textContent = t('p' + i); });
+  document.querySelectorAll('#filters button, #editFilters button').forEach((b) => { const i = [...b.parentNode.children].indexOf(b); b.lastChild.textContent = t('p' + i); });
   document.querySelectorAll('#sliders label').forEach((l, i) => { l.textContent = t(PARAMS[i].key); });
   $('autolab').textContent = state.autoShoot ? t('autoOn') : '';
   $('engine').textContent = t('engine') + t(engineKey);
@@ -121,6 +123,7 @@ const state = {
   facing: 'environment',
   grid: true, level: true, crop: true, flipLevel: false,
   strength: 1, dateStamp: false, border: false,
+  cap: 'photo',
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
 };
 
@@ -354,6 +357,7 @@ async function enableMotion() {
 let worker = null, workerReady = false, workerBusy = false, detInterval = 120, lastSent = 0, frameId = 0;
 let aiFaces = [], aiObjs = []; // worker 最近的识别候选（视频归一化坐标，未镜像）
 let aiOk = false; // AI 模型可用
+const stillWaiters = new Map();
 const detCv = document.createElement('canvas');
 const detCtx = detCv.getContext('2d');
 function loadModels() {
@@ -367,6 +371,9 @@ function loadModels() {
       $('engine').textContent = t('engine') + t(engineKey);
       if (m.stage === 'face') engineKey = 'engFace';
       else setTimeout(() => { $('engine').hidden = true; }, 3000); // 加载完成后收起，省出位置
+    } else if (m.type === 'result' && stillWaiters.has(m.id)) {
+      const done = stillWaiters.get(m.id); stillWaiters.delete(m.id);
+      done(m.res ? m.res.faces.concat(m.res.objs || []) : []);
     } else if (m.type === 'result') {
       workerBusy = false;
       if (m.res) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
@@ -599,7 +606,7 @@ function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
   // 只在有新的相机画面时才重新渲染，省电也更流畅
-  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); }
+  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
   if (state.mode !== 'off') sendFrame(ts);
   if (state.mode !== 'off' && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
@@ -685,6 +692,7 @@ function drawOverlay(ts) {
 
 // ---------- 拍照与 AI 裁剪 ----------
 let captureGL = null, lastShots = null, reviewIdx = 1;
+const gallery = []; let galIdx = -1; // 本次拍摄的照片和视频（只在内存里，刷新后清空）
 function capture() {
   if (!video.videoWidth) return;
   const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
@@ -701,8 +709,7 @@ function capture() {
   if (state.crop) ({ canvas: ai, note } = aiCrop(orig, shotSub, shotTarget, shotTilt));
   const o2 = finishPhoto(orig), a2 = ai ? finishPhoto(ai) : null;
   Promise.all([toBlob(o2), a2 ? toBlob(a2) : null]).then(([o, a]) => {
-    lastShots = { orig: o, ai: a, note };
-    $('thumb').style.backgroundImage = `url(${URL.createObjectURL(a || o)})`;
+    addToGallery({ type: 'photo', orig: o, ai: a, note });
     if (!state.autoShoot) openReview();
   });
 }
@@ -757,27 +764,109 @@ function aiCrop(src, sub, tgt, tiltDeg) {
   return { canvas: out, note: notes.join(lang === 'en' ? ', ' : '，') };
 }
 
-function openReview() {
-  if (!lastShots) return;
-  reviewIdx = lastShots.ai ? 1 : 0; $('tabAi').disabled = !lastShots.ai;
+function addToGallery(item) {
+  gallery.push(item); galIdx = gallery.length - 1; lastShots = item;
+  if (item.type === 'photo') { $('thumb').style.backgroundImage = `url(${URL.createObjectURL(item.ai || item.orig)})`; $('thumb').textContent = ''; }
+  else { $('thumb').style.backgroundImage = ''; $('thumb').textContent = '▶'; }
+}
+function openReview(idx) {
+  if (!gallery.length) return;
+  galIdx = typeof idx === 'number' ? idx : gallery.length - 1; lastShots = gallery[galIdx];
+  reviewIdx = lastShots.ai ? 1 : 0;
   showReview(); $('review').hidden = false;
 }
 let reviewUrl = null;
 function showReview() {
-  const b = reviewIdx === 1 ? lastShots.ai : lastShots.orig;
-  if (reviewUrl) URL.revokeObjectURL(reviewUrl); reviewUrl = URL.createObjectURL(b);
-  $('reviewImg').src = reviewUrl;
+  const it = lastShots, isVid = it.type === 'video';
+  if (reviewUrl) URL.revokeObjectURL(reviewUrl);
+  const b = isVid ? it.blob : (reviewIdx === 1 ? it.ai : it.orig);
+  reviewUrl = URL.createObjectURL(b);
+  $('reviewImg').hidden = isVid; $('reviewVid').hidden = !isVid;
+  if (isVid) { $('reviewVid').src = reviewUrl; } else { $('reviewVid').removeAttribute('src'); $('reviewImg').src = reviewUrl; }
+  $('revTabs').hidden = isVid || !it.ai;
   $('tabAi').setAttribute('aria-pressed', String(reviewIdx === 1)); $('tabOrig').setAttribute('aria-pressed', String(reviewIdx === 0));
-  $('revNote').textContent = (reviewIdx === 1 ? (lastShots.note || t('aiVersion')) : t('original')) + ' · ' + t('longPress');
-  $('revSaveBoth').hidden = !lastShots.ai;
+  $('revNote').textContent = isVid ? t('videoNote') : (reviewIdx === 1 ? (it.note || t('aiVersion')) : t('original')) + ' · ' + t('longPress');
+  $('revSaveBoth').hidden = isVid || !it.ai;
+  $('revCount').textContent = `${galIdx + 1}/${gallery.length}`;
+  $('revPrev').disabled = galIdx <= 0; $('revNext').disabled = galIdx >= gallery.length - 1;
+  $('editFilters').hidden = !it.src; // 只有导入的照片可以在这里换滤镜
+  if (it.src) [...$('editFilters').children].forEach((c, j) => { c.setAttribute('aria-pressed', String(j === it.preset)); const m = $('filters').children[j].firstChild; try { c.firstChild.getContext('2d').drawImage(m, 0, 0); } catch (e) {} });
 }
 async function save(blobs) {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
-  const files = blobs.map((b, i) => new File([b], `evo_${stamp}_${i}.jpg`, { type: 'image/jpeg' }));
+  const files = blobs.map((b, i) => { const ext = b.type.includes('mp4') ? 'mp4' : b.type.includes('webm') ? 'webm' : 'jpg'; return new File([b], `evo_${stamp}_${i}.${ext}`, { type: b.type || 'image/jpeg' }); });
   try {
     if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
   $('revNote').textContent = t('cantSave');
+}
+
+// ---------- 录像（带滤镜） ----------
+let rec = null;
+async function toggleRecord() {
+  if (rec) { rec.mr.stop(); return; }
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { toast(t('noRecord')); return; }
+  let audio = null;
+  try { audio = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { /* 没有麦克风权限就录无声视频 */ }
+  const r = srcRect(), k = Math.min(1, 1080 / Math.min(r.sw, r.sh));
+  const cv = document.createElement('canvas'); cv.width = Math.round(r.sw * k / 2) * 2; cv.height = Math.round(r.sh * k / 2) * 2;
+  const gl = makeGL(cv, false); gl.draw(video, cv.width, cv.height, state.facing === 'user', cropUV(r));
+  const vs = cv.captureStream(30); if (audio) audio.getAudioTracks().forEach((tr) => vs.addTrack(tr));
+  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  const mr = new MediaRecorder(vs, mime ? { mimeType: mime, videoBitsPerSecond: 8e6 } : undefined); const chunks = [];
+  mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  mr.onstop = () => {
+    clearInterval(rec.iv); if (audio) audio.getTracks().forEach((tr) => tr.stop());
+    rec = null; $('shutter').classList.remove('rec'); $('recTime').hidden = true;
+    const blob = new Blob(chunks, { type: (mr.mimeType || mime || 'video/mp4').split(';')[0] });
+    addToGallery({ type: 'video', blob }); openReview();
+  };
+  mr.start(1000);
+  const t0 = performance.now();
+  rec = { mr, gl, cv, iv: setInterval(() => { const s = Math.floor((performance.now() - t0) / 1000); $('recTime').textContent = `● ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }, 500) };
+  $('recTime').textContent = '● 00:00'; $('recTime').hidden = false; $('shutter').classList.add('rec');
+}
+
+// ---------- 相册导入后期 ----------
+let importGL = null;
+function stillDetect(cv) {
+  // 用后台线程识别一张静态照片
+  return new Promise(async (resolve) => {
+    if (!worker || !workerReady) return resolve([]);
+    const k = 512 / Math.max(cv.width, cv.height), s = document.createElement('canvas');
+    s.width = Math.round(cv.width * k); s.height = Math.round(cv.height * k); s.getContext('2d').drawImage(cv, 0, 0, s.width, s.height);
+    const bitmap = await createImageBitmap(s), id = ++frameId;
+    stillWaiters.set(id, resolve); worker.postMessage({ type: 'frame', id, bitmap, hasFace: false }, [bitmap]);
+    setTimeout(() => { if (stillWaiters.has(id)) { stillWaiters.delete(id); resolve([]); } }, 6000);
+  });
+}
+async function importPhoto(file) {
+  toast(t('importing'));
+  const img = new Image(); img.src = URL.createObjectURL(file);
+  try { await img.decode(); } catch (e) { toast(t('importFail')); return; }
+  const k = Math.min(1, 4096 / Math.max(img.naturalWidth, img.naturalHeight));
+  const src = document.createElement('canvas'); src.width = Math.round(img.naturalWidth * k); src.height = Math.round(img.naturalHeight * k);
+  src.getContext('2d').drawImage(img, 0, 0, src.width, src.height); URL.revokeObjectURL(img.src);
+  const found = await stillDetect(src);
+  // 选主体：合影 > 人脸 > 其他，按 AI 自动规则构图
+  let sub = null, bw = 0;
+  for (const d of found) { const c = mk(d, { label: d.label, kind: d.kind, score: d.score }); const w = weight(c); if (w > bw) { bw = w; sub = c; } }
+  const item = { type: 'photo', src, sub, tgt: sub ? chooseTarget(sub, state.mode === 'off' ? 'auto' : state.mode) : null, preset: state.preset };
+  await reprocessImport(item, state.preset, true);
+  addToGallery(item); openReview();
+}
+async function reprocessImport(item, presetIdx, first) {
+  const src = item.src, W = src.width, H = src.height;
+  if (!first) $('revNote').textContent = t('importing');
+  await new Promise((r) => setTimeout(r, 30));
+  if (!importGL || importGL.canvas.width !== W || importGL.canvas.height !== H) { const c = document.createElement('canvas'); c.width = W; c.height = H; importGL = makeGL(c, true); }
+  const cv = importGL.canvas;
+  importGL.draw(src, W, H, false, [0, 0, 1, 1], presetIdx === state.preset ? state.params : presetParams(presetIdx), state.strength);
+  const orig = document.createElement('canvas'); orig.width = W; orig.height = H; orig.getContext('2d').drawImage(cv, 0, 0);
+  const crop = item.sub ? aiCrop(orig, item.sub, item.tgt, 0) : { canvas: null, note: '' };
+  const [o, a] = await Promise.all([toBlob(finishPhoto(orig)), crop.canvas ? toBlob(finishPhoto(crop.canvas)) : null]);
+  Object.assign(item, { orig: o, ai: a, note: crop.note, preset: presetIdx });
+  if (!first) { reviewIdx = a ? reviewIdx : 0; showReview(); }
 }
 
 // ---------- 界面 ----------
@@ -805,7 +894,7 @@ function buildUI() {
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
     state.mode = b.dataset.mode; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
-  $('shutter').onclick = shoot;
+  $('shutter').onclick = () => (state.cap === 'video' ? toggleRecord() : shoot());
   $('btnFlash').onclick = () => {
     state.flash = FLASH_MODES[(FLASH_MODES.indexOf(state.flash) + 1) % FLASH_MODES.length];
     if (state.facing === 'user' && state.flash === 'torch') state.flash = 'off'; // 前摄没有常亮
@@ -814,6 +903,7 @@ function buildUI() {
   };
   $('btnTimer').onclick = () => { state.timer = state.timer === 0 ? 3 : state.timer === 3 ? 10 : 0; syncTopBar(); toast(state.timer ? t('timerOn', state.timer) : t('timerOff')); };
   $('btnRatio').onclick = () => {
+    if (rec) return;
     const keys = Object.keys(RATIOS); state.ratio = keys[(keys.indexOf(state.ratio) + 1) % keys.length];
     subject = null; if (lock) lock = null; layout(); syncTopBar();
   };
@@ -821,7 +911,7 @@ function buildUI() {
   stage.addEventListener('touchmove', onTouchMove, { passive: false });
   stage.addEventListener('touchend', onTouchEnd, { passive: true });
   stage.addEventListener('click', onTap);
-  $('thumb').onclick = openReview;
+  $('thumb').onclick = () => openReview();
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
@@ -830,7 +920,21 @@ function buildUI() {
   $('revClose').onclick = () => { $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
   $('tabOrig').onclick = () => { reviewIdx = 0; showReview(); };
-  $('revSave').onclick = () => save([reviewIdx === 1 ? lastShots.ai : lastShots.orig]);
+  $('revSave').onclick = () => save([lastShots.type === 'video' ? lastShots.blob : reviewIdx === 1 ? lastShots.ai : lastShots.orig]);
+  $('revPrev').onclick = () => openReview(Math.max(0, galIdx - 1));
+  $('revNext').onclick = () => openReview(Math.min(gallery.length - 1, galIdx + 1));
+  $('btnImport').onclick = () => $('fileImport').click();
+  $('fileImport').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importPhoto(f); };
+  document.querySelectorAll('#capSeg button').forEach((b) => b.onclick = () => {
+    if (rec) return; state.cap = b.dataset.cap;
+    document.querySelectorAll('#capSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  });
+  PRESETS.forEach((pr, i) => {
+    const b = document.createElement('button'); const nm = document.createElement('span'); nm.textContent = t('p' + i);
+    const sw = document.createElement('canvas'); sw.className = 'sw'; sw.width = 100; sw.height = 100; b.append(sw, nm);
+    b.onclick = () => { if (lastShots && lastShots.src) reprocessImport(lastShots, i); };
+    $('editFilters').append(b);
+  });
   $('revSaveBoth').onclick = () => save([lastShots.orig, lastShots.ai]);
 }
 function presetParams(i) { return { ...Object.fromEntries(PARAMS.map((x) => [x.key, x.def])), split: NO_SPLIT, ...PRESETS[i].p }; }
