@@ -204,6 +204,9 @@ const video = document.createElement('video');
 video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
 let stream = null, view = null;
 let lenses = {}, teleX = 5, torchOK = false;
+// hw：用系统的多镜头虚拟相机 + 硬件变焦时，切换镜头是平滑的，不用重开相机
+let hw = null; // { min, max, ultra }，ultra 表示变焦 1.0 对应超广角
+const MAX_ZOOM = 10;
 async function findLenses() {
   // iPhone 的后置镜头在网页里会以不同设备出现（广角 / 超广角 / 长焦）
   try {
@@ -211,7 +214,9 @@ async function findLenses() {
     for (const d of devs) {
       const l = d.label.toLowerCase();
       if (/front|前/.test(l)) continue;
-      if (/ultra ?wide|超广角/.test(l)) lenses.ultra = d.deviceId;
+      if (/triple|三镜头|三摄/.test(l)) lenses.triple = d.deviceId;
+      else if (/dual wide|双广角/.test(l)) lenses.dualWide = d.deviceId;
+      else if (/ultra ?wide|超广角/.test(l)) lenses.ultra = d.deviceId;
       else if (/telephoto|长焦/.test(l)) lenses.tele = d.deviceId;
       else if (/^back camera$|后置相机$|^后置摄像头$|back camera/.test(l) && !/dual|triple|双|三/.test(l)) lenses.wide = lenses.wide || d.deviceId;
     }
@@ -219,7 +224,8 @@ async function findLenses() {
 }
 async function openCamera() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
-  const lensId = state.facing === 'environment' && state.lens !== 'wide' ? lenses[state.lens] : (state.facing === 'environment' ? lenses.wide : null);
+  const multi = state.facing === 'environment' && !lenses.noHw ? (lenses.triple || lenses.dualWide) : null;
+  const lensId = multi || (state.facing === 'environment' && state.lens !== 'wide' ? lenses[state.lens] : (state.facing === 'environment' ? lenses.wide : null));
   const v = { width: { ideal: 1920 }, height: { ideal: 1920 } };
   if (lensId) v.deviceId = { exact: lensId }; else v.facingMode = state.facing;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: v }); }
@@ -228,7 +234,17 @@ async function openCamera() {
     state.lens = 'wide'; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: state.facing, width: { ideal: 1920 }, height: { ideal: 1920 } } });
   }
   const track = stream.getVideoTracks()[0];
-  torchOK = !!(track.getCapabilities && track.getCapabilities().torch);
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  torchOK = !!caps.torch;
+  hw = null;
+  if (multi && caps.zoom && caps.zoom.max > caps.zoom.min) {
+    hw = { min: caps.zoom.min, max: caps.zoom.max, ultra: true };
+    state.lens = 'wide'; state.dzoom = 1;
+    await applyHwZoom(state.zoom);
+  } else if (multi) {
+    // 浏览器不支持硬件变焦：退回到分别打开每个镜头的方式
+    lenses.noHw = true; return openCamera();
+  }
   video.srcObject = stream;
   await video.play();
   await new Promise((r) => (video.videoWidth ? r() : video.addEventListener('loadedmetadata', r, { once: true })));
@@ -249,7 +265,7 @@ function srcRect() {
 const cropUV = (r) => [r.sx / r.vw, r.sy / r.vh, r.sw / r.vw, r.sh / r.vh];
 function zoomStops() {
   if (state.facing === 'user') return [1, 2];
-  const s = []; if (lenses.ultra) s.push(0.5); s.push(1, 2); s.push(lenses.tele ? teleX : 3); return s;
+  const s = []; if (lenses.ultra || hw) s.push(0.5); s.push(1, 2); s.push(lenses.tele || (hw && hw.max >= 8) ? teleX : 3); return s;
 }
 function renderLenses() {
   const el = $('lenses'); el.textContent = '';
@@ -263,7 +279,21 @@ function renderLenses() {
     el.append(b);
   }
 }
+let hwPending = null, hwBusy = false;
+function applyHwZoom(z) {
+  // 显示倍数 → 硬件变焦值（虚拟相机里 1.0 = 超广角 0.5×）
+  const want = Math.max(hw.min, Math.min(hw.max, z * (hw.ultra ? 2 : 1)));
+  const shown = want / (hw.ultra ? 2 : 1);
+  state.dzoom = Math.max(1, z / shown); // 超过硬件上限的部分用数码变焦
+  hwPending = want; if (hwBusy) return Promise.resolve();
+  hwBusy = true;
+  const run = () => { const v = hwPending; hwPending = null;
+    return stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {}).then(() => { if (hwPending != null) return run(); hwBusy = false; }); };
+  return run();
+}
 async function setZoom(z) {
+  z = Math.min(MAX_ZOOM, z);
+  if (hw) { state.zoom = Math.max(hw.ultra ? hw.min / 2 : 1, z); await applyHwZoom(state.zoom); renderLenses(); return; }
   const prevLens = state.lens;
   if (state.facing === 'environment' && z < 1 && lenses.ultra) { state.lens = 'ultra'; state.dzoom = z / 0.5; }
   else if (state.facing === 'environment' && lenses.tele && z >= teleX) { state.lens = 'tele'; state.dzoom = z / teleX; }
@@ -306,10 +336,11 @@ async function fireShot() {
 }
 // 双指缩放
 let pinch = null, pinchedAt = 0;
-function onTouchStart(e) { if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom }; } }
+function onTouchStart(e) { if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom, zz: state.zoom }; } }
 function onTouchMove(e) {
   if (!pinch || e.touches.length !== 2) return; e.preventDefault();
   const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  if (hw) { state.zoom = Math.max(0.5, Math.min(MAX_ZOOM, pinch.zz * d / pinch.d)); applyHwZoom(state.zoom); renderLenses(); return; }
   state.dzoom = Math.max(1, Math.min(8, pinch.z * d / pinch.d));
   state.zoom = state.dzoom * (state.lens === 'ultra' ? 0.5 : state.lens === 'tele' ? teleX : 1);
   renderLenses();
@@ -546,7 +577,7 @@ function onTap(e) {
   if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off') return;
+  if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off' || state.cap === 'video') return;
   if (lock && !lock.auto && subject && subject.locked) {
     const b = subject.box; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { lock = null; subject = null; return; }
   }
@@ -607,8 +638,9 @@ function frame(ts) {
   if (!video.videoWidth) return;
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
-  if (state.mode !== 'off') sendFrame(ts);
-  if (state.mode !== 'off' && ts - lastDet > 60) {
+  const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
+  if (aiOn) sendFrame(ts);
+  if (aiOn && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
     if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 4) subject = null;
     const nt = chooseTarget(subject, state.mode);
@@ -618,7 +650,7 @@ function frame(ts) {
       target = dNew < dOld * 0.55 ? nt : target;
     } else target = nt;
   }
-  if (state.mode === 'off') { subject = null; target = null; lock = null; }
+  if (!aiOn) { subject = null; target = null; lock = null; }
   drawOverlay(ts);
 }
 
@@ -643,7 +675,7 @@ function drawOverlay(ts) {
     }
   }
   let hint = '', ok = false, score = null;
-  if (state.mode === 'off') hint = lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
+  if (state.mode === 'off' || state.cap === 'video') hint = rec ? '' : lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
   else if (!subject) hint = aiOk ? t('noSubject') : t('searching');
   else {
     const b = subject.box;
@@ -677,7 +709,7 @@ function drawOverlay(ts) {
     } else hint = t('straighten', Math.abs(tilt).toFixed(1));
     $('score').textContent = `${subject.locked ? '🔒 ' : ''}${labelName(subject.label)} · ${t(target.rule)} · ${score}${t('pts')}`;
   }
-  if (state.mode === 'off' || !subject) $('score').textContent = '';
+  if (state.mode === 'off' || state.cap === 'video' || !subject) $('score').textContent = '';
   const h = $('hint'); h.textContent = hint; h.hidden = !hint; h.classList.toggle('ok', ok);
   if (ok !== aligned) { aligned = ok; alignedSince = ts; if (ok && navigator.vibrate) navigator.vibrate(15); }
   $('shutter').classList.toggle('ready', ok);
@@ -915,7 +947,7 @@ function buildUI() {
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
-  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
+  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('revClose').onclick = () => { $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
@@ -927,6 +959,7 @@ function buildUI() {
   $('fileImport').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importPhoto(f); };
   document.querySelectorAll('#capSeg button').forEach((b) => b.onclick = () => {
     if (rec) return; state.cap = b.dataset.cap;
+    document.querySelector('.modesrow').style.visibility = state.cap === 'video' ? 'hidden' : '';
     document.querySelectorAll('#capSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   PRESETS.forEach((pr, i) => {
@@ -973,6 +1006,7 @@ $('btnStart').onclick = async () => {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('needHttps'));
     await openCamera();
     await findLenses();
+    if (lenses.triple || lenses.dualWide) { try { await openCamera(); } catch (e) {} } // 换成多镜头虚拟相机，变焦才平滑
     renderLenses();
     view = makeGL(viewCv, false);
     setTimeout(updateSwatches, 800); setInterval(updateSwatches, 2500);
