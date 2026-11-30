@@ -15,6 +15,7 @@ const I18N = {
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
     p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
+    flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
     move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
     ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人像居中略偏上', rulePerson: '远景人物放三分线', rulePersonBig: '人物居中', ruleGroup: '多人合影整体居中', ruleAnimal: '动物放三分线', ruleVehicle: '交通工具放三分线', ruleFood: '静物居中', ruleTall: '竖长主体居中', ruleThirds: '三分点', pts: '分',
@@ -34,6 +35,7 @@ const I18N = {
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
     p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
+    flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
     move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
     ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'portrait, centered a bit high', rulePerson: 'distant person on a third', rulePersonBig: 'person centered', ruleGroup: 'group centered', ruleAnimal: 'animal on a third', ruleVehicle: 'vehicle on a third', ruleFood: 'still life centered', ruleTall: 'tall subject centered', ruleThirds: 'thirds point', pts: ' pts',
@@ -57,6 +59,7 @@ function applyLang() {
   $('engine').textContent = t('engine') + t(engineKey);
   document.title = 'Evo Camera';
   syncSegs();
+  if (typeof syncTopBar === 'function') syncTopBar();
 }
 function curTheme() { const th = document.documentElement.dataset.theme; if (th) return th; return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
 function syncSegs() {
@@ -100,15 +103,17 @@ const state = {
   autoShoot: false,
   facing: 'environment',
   grid: true, level: true, crop: true, flipLevel: false,
+  ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
 };
 
 const VS = `attribute vec2 p; varying vec2 uv; uniform float mirror;
 void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p.y*0.5); gl_Position = vec4(p,0.,1.); }`;
+// uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
-uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, seed; uniform vec2 res;
+uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, seed; uniform vec2 res; uniform vec4 crop;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
-  vec3 c = texture2D(tex, uv).rgb;
+  vec3 c = texture2D(tex, crop.xy + uv * crop.zw).rgb;
   c *= pow(2.0, exposure);
   c.r += temp * 0.08; c.b -= temp * 0.08; c.g += tint * 0.05;
   c = (c - 0.5) * contrast + 0.5;
@@ -135,10 +140,11 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of ['exposure', 'contrast', 'saturation', 'temp', 'tint', 'fade', 'grain', 'vignette', 'seed', 'res', 'mirror']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of ['exposure', 'contrast', 'saturation', 'temp', 'tint', 'fade', 'grain', 'vignette', 'seed', 'res', 'mirror', 'crop']) u[n] = gl.getUniformLocation(prog, n);
   return {
-    canvas, draw(src, w, h, mirror) {
+    canvas, draw(src, w, h, mirror, crop) {
       gl.viewport(0, 0, canvas.width, canvas.height);
+      const c = crop || [0, 0, 1, 1]; gl.uniform4f(u.crop, c[0], c[1], c[2], c[3]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
       for (const p of PARAMS) gl.uniform1f(u[p.key], state.params[p.key]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
@@ -152,23 +158,124 @@ function makeGL(canvas, preserve) {
 const video = document.createElement('video');
 video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
 let stream = null, view = null;
+let lenses = {}, teleX = 5, torchOK = false;
+async function findLenses() {
+  // iPhone 的后置镜头在网页里会以不同设备出现（广角 / 超广角 / 长焦）
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    for (const d of devs) {
+      const l = d.label.toLowerCase();
+      if (/front|前/.test(l)) continue;
+      if (/ultra ?wide|超广角/.test(l)) lenses.ultra = d.deviceId;
+      else if (/telephoto|长焦/.test(l)) lenses.tele = d.deviceId;
+      else if (/^back camera$|后置相机$|^后置摄像头$|back camera/.test(l) && !/dual|triple|双|三/.test(l)) lenses.wide = lenses.wide || d.deviceId;
+    }
+  } catch (e) {}
+}
 async function openCamera() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: state.facing, width: { ideal: 1920 }, height: { ideal: 1920 } },
-  });
+  const lensId = state.facing === 'environment' && state.lens !== 'wide' ? lenses[state.lens] : (state.facing === 'environment' ? lenses.wide : null);
+  const v = { width: { ideal: 1920 }, height: { ideal: 1920 } };
+  if (lensId) v.deviceId = { exact: lensId }; else v.facingMode = state.facing;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: v }); }
+  catch (e) {
+    if (!lensId) throw e;
+    state.lens = 'wide'; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: state.facing, width: { ideal: 1920 }, height: { ideal: 1920 } } });
+  }
+  const track = stream.getVideoTracks()[0];
+  torchOK = !!(track.getCapabilities && track.getCapabilities().torch);
   video.srcObject = stream;
   await video.play();
   await new Promise((r) => (video.videoWidth ? r() : video.addEventListener('loadedmetadata', r, { once: true })));
   layout();
+  if (state.flash === 'torch') setTorch(true);
+  renderLenses();
 }
+
+// ---------- 画幅、变焦、闪光灯、定时 ----------
+const RATIOS = { '3:4': 3 / 4, '1:1': 1, '9:16': 9 / 16, '4:3': 4 / 3, full: 0 };
+function srcRect() {
+  const vw = video.videoWidth || 3, vh = video.videoHeight || 4; let w = vw, h = vh;
+  let r = RATIOS[state.ratio]; if (r && vw > vh) r = 1 / r; // 横拿手机时比例跟着转
+  if (r) { if (w / h > r) w = h * r; else h = w / r; }
+  w /= state.dzoom; h /= state.dzoom;
+  return { sx: (vw - w) / 2, sy: (vh - h) / 2, sw: w, sh: h, vw, vh };
+}
+const cropUV = (r) => [r.sx / r.vw, r.sy / r.vh, r.sw / r.vw, r.sh / r.vh];
+function zoomStops() {
+  if (state.facing === 'user') return [1, 2];
+  const s = []; if (lenses.ultra) s.push(0.5); s.push(1, 2); s.push(lenses.tele ? teleX : 3); return s;
+}
+function renderLenses() {
+  const el = $('lenses'); el.textContent = '';
+  const stops = zoomStops(); let active = stops[0];
+  for (const z of stops) if (state.zoom >= z - 0.01) active = z;
+  for (const z of stops) {
+    const b = document.createElement('button'); const on = z === active;
+    b.setAttribute('aria-pressed', String(on));
+    b.textContent = on ? (Math.round(state.zoom * 10) / 10) + '×' : (z < 1 ? '.5' : z);
+    b.onclick = (e) => { e.stopPropagation(); setZoom(z); };
+    el.append(b);
+  }
+}
+async function setZoom(z) {
+  const prevLens = state.lens;
+  if (state.facing === 'environment' && z < 1 && lenses.ultra) { state.lens = 'ultra'; state.dzoom = z / 0.5; }
+  else if (state.facing === 'environment' && lenses.tele && z >= teleX) { state.lens = 'tele'; state.dzoom = z / teleX; }
+  else { state.lens = 'wide'; z = Math.max(1, z); state.dzoom = z; }
+  state.zoom = z;
+  if (state.lens !== prevLens) { try { await openCamera(); } catch (e) { toast(e.message); } }
+  renderLenses();
+}
+function setTorch(on) {
+  if (!stream || !torchOK) return Promise.resolve();
+  return stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }).catch(() => {});
+}
+let toastTimer = 0;
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2200); }
+const FLASH_MODES = ['off', 'on', 'torch'];
+function syncTopBar() {
+  $('btnFlash').classList.toggle('off', state.flash === 'off');
+  $('btnFlash').setAttribute('aria-pressed', String(state.flash !== 'off'));
+  $('flashBadge').textContent = state.flash === 'torch' ? (lang === 'en' ? 'ON' : '常亮') : state.flash === 'on' ? (lang === 'en' ? 'A' : '拍') : '';
+  $('timerBadge').textContent = state.timer ? state.timer + 's' : '';
+  $('btnTimer').setAttribute('aria-pressed', String(!!state.timer));
+  $('btnRatio').textContent = state.ratio === 'full' ? t('full') : state.ratio;
+}
+let countdown = null;
+function shoot() {
+  if (countdown) { clearInterval(countdown.iv); countdown = null; $('countdown').hidden = true; return; } // 倒计时中再按一次取消
+  if (!state.timer) return fireShot();
+  let n = state.timer; const el = $('countdown'); el.textContent = n; el.hidden = false;
+  countdown = { iv: setInterval(() => { n--; if (n <= 0) { clearInterval(countdown.iv); countdown = null; el.hidden = true; fireShot(); } else el.textContent = n; }, 1000) };
+}
+async function fireShot() {
+  if (state.flash === 'on') {
+    if (state.facing === 'user') { // 前摄：用白屏补光
+      const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '1';
+      await new Promise((r) => setTimeout(r, 350)); capture(); fl.style.transition = 'opacity .3s'; fl.style.opacity = '0'; return;
+    }
+    if (torchOK) { await setTorch(true); await new Promise((r) => setTimeout(r, 700)); capture(); setTorch(false); return; }
+  }
+  capture();
+}
+// 双指缩放
+let pinch = null, pinchedAt = 0;
+function onTouchStart(e) { if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom }; } }
+function onTouchMove(e) {
+  if (!pinch || e.touches.length !== 2) return; e.preventDefault();
+  const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  state.dzoom = Math.max(1, Math.min(8, pinch.z * d / pinch.d));
+  state.zoom = state.dzoom * (state.lens === 'ultra' ? 0.5 : state.lens === 'tele' ? teleX : 1);
+  renderLenses();
+}
+function onTouchEnd(e) { if (pinch && e.touches.length < 2) { pinch = null; pinchedAt = performance.now(); } }
 
 // 取景画布按视频比例完整显示（所见即所拍）
 const stage = $('stage'), viewCv = $('view'), ov = $('overlay'), octx = ov.getContext('2d');
 let box = { x: 0, y: 0, w: 1, h: 1 };
 function layout() {
-  const vw = video.videoWidth || 3, vh = video.videoHeight || 4;
+  const sr = srcRect(), vw = sr.sw, vh = sr.sh;
   const sw = stage.clientWidth, sh = stage.clientHeight;
   const s = Math.min(sw / vw, sh / vh);
   box = { w: vw * s, h: vh * s }; box.x = (sw - box.w) / 2; box.y = (sh - box.h) / 2;
@@ -217,6 +324,7 @@ function loadModels() {
       workerReady = true; aiOk = true; engineKey = m.stage === 'face' ? 'engFaceLoading' : 'engBoth';
       $('engine').textContent = t('engine') + t(engineKey);
       if (m.stage === 'face') engineKey = 'engFace';
+      else setTimeout(() => { $('engine').hidden = true; }, 3000); // 加载完成后收起，省出位置
     } else if (m.type === 'result') {
       workerBusy = false;
       if (m.res) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
@@ -235,10 +343,10 @@ async function sendFrame(ts) {
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
   lastSent = ts; workerBusy = true;
   try {
-    const k = 512 / Math.max(vw, vh);
-    const w = Math.round(vw * k), h = Math.round(vh * k);
+    const r = srcRect(), k = 512 / Math.max(r.sw, r.sh);
+    const w = Math.round(r.sw * k), h = Math.round(r.sh * k);
     if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
-    detCtx.drawImage(video, 0, 0, w, h);
+    detCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h);
     const bitmap = await createImageBitmap(detCv);
     worker.postMessage({ type: 'frame', id: ++frameId, bitmap, hasFace: aiFaces.length > 0 }, [bitmap]);
   } catch (e) { workerBusy = false; }
@@ -252,8 +360,8 @@ const salCtx = salCv.getContext('2d', { willReadFrequently: true });
 
 function saliency() {
   // 颜色与平均色差异越大越显著，叠加中心权重；取最显著 12% 像素的范围
-  const W = 48, H = Math.max(16, Math.round(48 * video.videoHeight / video.videoWidth));
-  salCv.height = H; salCtx.drawImage(video, 0, 0, W, H);
+  const r = srcRect(), W = 48, H = Math.max(16, Math.round(48 * r.sh / r.sw));
+  salCv.height = H; salCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, W, H);
   const d = salCtx.getImageData(0, 0, W, H).data; const n = W * H;
   let mr = 0, mg = 0, mb = 0; for (let i = 0; i < n; i++) { mr += d[i * 4]; mg += d[i * 4 + 1]; mb += d[i * 4 + 2]; }
   mr /= n; mg /= n; mb /= n;
@@ -305,9 +413,9 @@ let lock = null;
 const trCv = document.createElement('canvas'), trCtx = trCv.getContext('2d', { willReadFrequently: true });
 const TR_W = 96, TPL = 12, SR = 9;
 function grayFrame() {
-  const h = Math.round(TR_W * video.videoHeight / video.videoWidth);
+  const r = srcRect(), h = Math.round(TR_W * r.sh / r.sw);
   if (trCv.width !== TR_W || trCv.height !== h) { trCv.width = TR_W; trCv.height = h; }
-  trCtx.drawImage(video, 0, 0, TR_W, h);
+  trCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, TR_W, h);
   const d = trCtx.getImageData(0, 0, TR_W, h).data, g = new Float32Array(TR_W * h);
   for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
   if (state.facing === 'user') for (let y = 0; y < h; y++) g.subarray(y * TR_W, y * TR_W + TR_W).reverse();
@@ -386,6 +494,7 @@ function detect(ts) {
 }
 
 function onTap(e) {
+  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off') return;
@@ -448,7 +557,7 @@ function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
   // 只在有新的相机画面时才重新渲染，省电也更流畅
-  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; view.draw(video, video.videoWidth, video.videoHeight, state.facing === 'user'); }
+  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); }
   if (state.mode !== 'off') sendFrame(ts);
   if (state.mode !== 'off' && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
@@ -528,19 +637,20 @@ function drawOverlay(ts) {
   if (state.autoShoot && ok && ts - lastShot > 3000) {
     const p = Math.min(1, (ts - alignedSince) / 800);
     arc.style.strokeDashoffset = String(295.3 * (1 - p));
-    if (p >= 1) { lastShot = ts; capture(); }
+    if (p >= 1) { lastShot = ts; fireShot(); }
   } else arc.style.strokeDashoffset = '295.3';
 }
 
 // ---------- 拍照与 AI 裁剪 ----------
 let captureGL = null, lastShots = null, reviewIdx = 1;
 function capture() {
-  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
+  if (!video.videoWidth) return;
+  const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
   const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '0.7';
   requestAnimationFrame(() => { fl.style.transition = 'opacity .25s'; fl.style.opacity = '0'; });
   const cv = document.createElement('canvas'); cv.width = vw; cv.height = vh;
   if (!captureGL || captureGL.canvas.width !== vw || captureGL.canvas.height !== vh) captureGL = makeGL(cv, true);
-  captureGL.draw(video, vw, vh, state.facing === 'user');
+  captureGL.draw(video, vw, vh, state.facing === 'user', cropUV(r));
   const full = captureGL.canvas;
   const shotSub = subject ? { ...subject } : null, shotTarget = target ? { ...target } : null;
   const shotTilt = state.level && tilt != null ? tilt * (state.flipLevel ? -1 : 1) : 0;
@@ -632,13 +742,27 @@ function buildUI() {
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
     state.mode = b.dataset.mode; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
-  $('shutter').onclick = capture;
+  $('shutter').onclick = shoot;
+  $('btnFlash').onclick = () => {
+    state.flash = FLASH_MODES[(FLASH_MODES.indexOf(state.flash) + 1) % FLASH_MODES.length];
+    if (state.facing === 'user' && state.flash === 'torch') state.flash = 'off'; // 前摄没有常亮
+    if (state.facing === 'environment' && state.flash !== 'off' && !torchOK) { state.flash = 'off'; syncTopBar(); toast(t('noTorch')); return; }
+    setTorch(state.flash === 'torch'); syncTopBar(); toast(t('flash_' + state.flash));
+  };
+  $('btnTimer').onclick = () => { state.timer = state.timer === 0 ? 3 : state.timer === 3 ? 10 : 0; syncTopBar(); toast(state.timer ? t('timerOn', state.timer) : t('timerOff')); };
+  $('btnRatio').onclick = () => {
+    const keys = Object.keys(RATIOS); state.ratio = keys[(keys.indexOf(state.ratio) + 1) % keys.length];
+    subject = null; if (lock) lock = null; layout(); syncTopBar();
+  };
+  stage.addEventListener('touchstart', onTouchStart, { passive: true });
+  stage.addEventListener('touchmove', onTouchMove, { passive: false });
+  stage.addEventListener('touchend', onTouchEnd, { passive: true });
   stage.addEventListener('click', onTap);
   $('thumb').onclick = openReview;
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
-  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
+  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('revClose').onclick = () => { $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
@@ -660,6 +784,8 @@ $('btnStart').onclick = async () => {
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('needHttps'));
     await openCamera();
+    await findLenses();
+    renderLenses();
     view = makeGL(viewCv, false);
     $('start').hidden = true;
     requestAnimationFrame(frame);

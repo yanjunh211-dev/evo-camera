@@ -76,6 +76,19 @@
   #score { right: 12px; font-family: var(--mono); }
   #score:empty { display: none; }
   #engine { left: 12px; }
+  .top { min-height: 50px; padding-bottom: 4px; }
+  .modesrow { display: flex; justify-content: center; padding: 0 14px 8px; }
+  .iconbtn { position: relative; }
+  .iconbtn .badge { position: absolute; right: -2px; bottom: -2px; font-style: normal; font-size: 10px; font-weight: 700; background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 1px 4px; line-height: 1.2; }
+  .iconbtn .badge:empty { display: none; }
+  #flashSlash { display: none; }
+  #btnFlash.off #flashSlash { display: inline; }
+  .pillbtn { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 13px; font-weight: 600; font-family: var(--mono); }
+  #lenses { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(20,20,18,0.35); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  #lenses button { width: 34px; height: 34px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.25); }
+  #lenses button[aria-pressed="true"] { width: auto; min-width: 40px; padding: 0 8px; border-radius: 999px; background: rgba(255,255,255,0.9); color: #1f1e1b; font-size: 12px; }
+  #countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; font-weight: 700; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,0.45); pointer-events: none; font-family: var(--serif); }
+  #toast { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 13px; padding: 7px 12px; border-radius: 10px; max-width: 86%; text-align: center; pointer-events: none; }
   #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
 
   .bottom { padding: 8px 0 10px; }
@@ -142,16 +155,27 @@
 <body>
 <div id="app">
   <div class="top">
+    <button class="iconbtn" id="btnFlash" data-i18n-label="flash">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/><path id="flashSlash" d="M4 4l16 16" stroke-linecap="round"/></svg>
+      <i class="badge" id="flashBadge"></i>
+    </button>
+    <button class="iconbtn" id="btnTimer" data-i18n-label="timer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg>
+      <i class="badge" id="timerBadge"></i>
+    </button>
+    <button class="pillbtn" id="btnRatio" data-i18n-label="ratio">3:4</button>
+    <div class="spacer"></div>
+    <button class="iconbtn" id="btnFlip" data-i18n-label="flip">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13a2.5 2.5 0 0 1 4.3-1.7M14.5 13a2.5 2.5 0 0 1-4.3 1.7"/><path d="M13.8 9.6v1.8h-1.8M10.2 16.4v-1.8h1.8"/></svg>
+    </button>
+  </div>
+  <div class="modesrow">
     <div class="modes" role="group" data-i18n-label="modesLabel">
       <button data-mode="auto" aria-pressed="true" data-i18n="modeAuto"></button>
       <button data-mode="thirds" aria-pressed="false" data-i18n="modeThirds"></button>
       <button data-mode="center" aria-pressed="false" data-i18n="modeCenter"></button>
       <button data-mode="off" aria-pressed="false" data-i18n="modeOff"></button>
     </div>
-    <div class="spacer"></div>
-    <button class="iconbtn" id="btnFlip" data-i18n-label="flip">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13a2.5 2.5 0 0 1 4.3-1.7M14.5 13a2.5 2.5 0 0 1-4.3 1.7"/><path d="M13.8 9.6v1.8h-1.8M10.2 16.4v-1.8h1.8"/></svg>
-    </button>
   </div>
 
   <div id="stage">
@@ -160,6 +184,9 @@
     <div id="hint"></div>
     <div id="engine"></div>
     <div id="score"></div>
+    <div id="lenses" role="group" data-i18n-label="zoom"></div>
+    <div id="countdown" hidden></div>
+    <div id="toast" hidden></div>
     <div id="flash"></div>
   </div>
 
@@ -175,7 +202,7 @@
       </div>
       <div class="r">
         <button class="iconbtn" id="btnAuto" aria-pressed="false" data-i18n-label="autoShoot">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 2M9 3h6"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9.5 15l2.5-6 2.5 6M10.4 13h3.2"/></svg>
         </button>
         <button class="iconbtn" id="btnAdjust" data-i18n-label="adjust">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
