@@ -17,7 +17,7 @@ const I18N = {
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
     move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
-    ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人脸放上三分点', rulePerson: '人物靠三分线', ruleThirds: '三分点', pts: '分',
+    ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人脸居中略偏上', rulePerson: '人物靠三分线', ruleThirds: '三分点', pts: '分',
     face: '人脸', subject: '主体', autoOn: '到位自动拍', longPress: '长按图片也可以存到相册',
     cropTilt: (d) => `扶正 ${d}°`, cropPlace: (r) => `主体放到${r}`, cropNone: '没有识别到主体，也不需要扶正',
     cantSave: '这个浏览器不能直接保存，请长按图片选择“存储到照片”', flipFail: '切换失败：',
@@ -36,7 +36,7 @@ const I18N = {
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
     move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
-    ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'face on upper third', rulePerson: 'person on a third', ruleThirds: 'thirds point', pts: ' pts',
+    ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'face centered, a bit high', rulePerson: 'person on a third', ruleThirds: 'thirds point', pts: ' pts',
     face: 'face', subject: 'subject', autoOn: 'Auto shoot on', longPress: 'You can also long-press the image to save it',
     cropTilt: (d) => `straightened ${d}°`, cropPlace: (r) => `subject moved to ${r}`, cropNone: 'No subject found and already level',
     cantSave: 'This browser can’t save directly. Long-press the image and choose “Save to Photos”.', flipFail: 'Couldn’t switch: ',
@@ -394,9 +394,9 @@ function chooseTarget(sub, mode) {
   if (!sub) return null;
   if (mode === 'center') return { x: 0.5, y: 0.5, rule: 'ruleCenter' };
   if (mode === 'auto') {
-    if (sub.w > 0.55 || sub.h > 0.7) return { x: 0.5, y: 0.5, rule: 'ruleBig' };
-    if (sub.kind === 'face') return { x: sub.cx < 0.5 ? 1 / 3 : 2 / 3, y: 1 / 3, rule: 'ruleFace' };
-    if (sub.kind === 'person') { const y = Math.min(0.5, Math.max(1 / 3, 0.5 - (sub.h - 0.3) * 0.3)); return { x: sub.cx < 0.5 ? 1 / 3 : 2 / 3, y, rule: 'rulePerson' }; }
+    // AI 自动以居中为主：人脸稍高于中心，给头顶少留一点空间
+    if (sub.kind === 'face') return { x: 0.5, y: 0.44, rule: 'ruleFace' };
+    return { x: 0.5, y: 0.5, rule: 'ruleCenter' };
   }
   let best = THIRDS[0], bd = 9;
   for (const t of THIRDS) { const d = (t[0] - sub.cx) ** 2 + (t[1] - sub.cy) ** 2; if (d < bd) { bd = d; best = t; } }
