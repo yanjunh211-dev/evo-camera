@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
@@ -8,12 +8,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="evo相机">
 <meta name="theme-color" content="#faf9f5">
-<title>evo相机</title>
+<title>evo Camera</title>
 <script>
   // 尽早应用主题和语言，避免闪烁
   try {
-    var th = localStorage.getItem('evo.theme'); if (th) document.documentElement.dataset.theme = th;
-    var lg = localStorage.getItem('evo.lang'); if (lg) document.documentElement.lang = lg === 'en' ? 'en' : 'zh-CN';
+    var th = null; try { th = localStorage.getItem('evo.theme'); } catch (e) {} document.documentElement.dataset.theme = th || 'light';
+    var lg = localStorage.getItem('evo.lang'); document.documentElement.lang = lg === 'zh' ? 'zh-CN' : 'en';
   } catch (e) {}
 </script>
 <style>

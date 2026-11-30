@@ -44,7 +44,7 @@ const I18N = {
     labels: {},
   },
 };
-let lang = (() => { try { const v = localStorage.getItem('evo.lang'); if (v) return v; } catch (e) {} return (navigator.language || 'zh').startsWith('zh') ? 'zh' : 'en'; })();
+let lang = (() => { try { const v = localStorage.getItem('evo.lang'); if (v) return v; } catch (e) {} return 'en'; })(); // 默认英文
 const t = (k, ...a) => { const v = I18N[lang][k] ?? I18N.zh[k]; return typeof v === 'function' ? v(...a) : v; };
 let engineKey = 'engLoading';
 function applyLang() {
