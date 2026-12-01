@@ -152,7 +152,7 @@ void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
 uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
-uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform float splitA;
+uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain, omul, oadd; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
@@ -231,11 +231,25 @@ void main(){
     c += n * amt + (vec3(hash(g + 3.1), hash(g + 5.7), hash(g + 9.3)) - 0.5) * amt * 0.25;
   }
   c = mix(o, c, strength);
-  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(clamp(clamp(c, 0.0, 1.0) * omul + oadd, 0.0, 1.0), 1.0);
 }`;
 
 // 拍照时临时切到高分辨率，系统的自动曝光/白平衡会和取景时略有不同：
 // 拍照前后各取一小块画面算平均色，按比例校回来，保证拍出来和取景看到的一样
+// 成片对齐取景：拍照前先把取景画面按同样设置渲染一张小图量出颜色/对比，
+// 高清成片渲染后再量一次，用每个通道的"平均+反差"把成片映射回取景的样子（iPhone 高清帧自带的偏暖、加对比都被抵消）
+const OUT_ID = { a: [1, 1, 1], b: [0, 0, 0] };
+let outMap = null, statGL = null;
+const statCv2 = document.createElement('canvas'); statCv2.width = 48; statCv2.height = 36;
+const statCtx = statCv2.getContext('2d', { willReadFrequently: true });
+function statsOf(cv) {
+  try {
+    statCtx.drawImage(cv, 0, 0, 48, 36);
+    const d = statCtx.getImageData(0, 0, 48, 36).data, n = d.length / 4, m = [0, 0, 0], q = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) { const v = d[i + k] / 255; m[k] += v; q[k] += v * v; }
+    return { m: m.map((v) => v / n), sd: q.map((v, k) => Math.sqrt(Math.max(1e-5, v / n - (m[k] / n) ** 2))) };
+  } catch (e) { return null; }
+}
 let drawGain = null, drawLook = null; // 拍高清帧时让成片按取景器颜色出图（用户以取景器为准）
 // 取景校色：iPhone 拍高清帧时系统处理出来的颜色（更暖、更浓）和取景画面不同，用户要以成片为准。
 // 每拍一张，就用"高清帧平均色 / 取景平均色"更新这个比例并记住，取景按它校色，成片保持原样
@@ -273,7 +287,7 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'omul', 'oadd']) u[n] = gl.getUniformLocation(prog, n);
   return {
     canvas, draw(src, w, h, mirror, crop, params, strength, base) {
       const P = params || state.params, S = P.split || NO_SPLIT;
@@ -288,7 +302,8 @@ function makeGL(canvas, preserve) {
       const L = drawLook || (live ? previewLook : [1, 1]); gl.uniform2f(u.plook, L[0], L[1]);
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
-      gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
+      const M = outMap || OUT_ID; gl.uniform3f(u.omul, M.a[0], M.a[1], M.a[2]); gl.uniform3f(u.oadd, M.b[0], M.b[1], M.b[2]);
+      gl.uniform1f(u.seed, outMap ? 3.7 : (performance.now() % 1000) / 100);
       gl.uniform2f(u.res, w, h); gl.uniform1f(u.mirror, mirror ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
@@ -1292,26 +1307,27 @@ async function capture() {
   const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '0.7';
   requestAnimationFrame(() => { fl.style.transition = 'opacity .25s'; fl.style.opacity = '0'; });
   const shotSub0 = subject ? { ...subject } : null, shotTarget0 = target ? { ...target } : null;
-  const pre = frameMean();
+  let pre = null;
+  try {
+    if (!statGL) { const c = document.createElement('canvas'); c.width = 96; c.height = 72; statGL = makeGL(c, true); }
+    statGL.draw(video, 96, 72, state.facing === 'user', cropUV(srcRect())); pre = statsOf(statGL.canvas);
+  } catch (e) {}
   const changed = await grabHQ();
-  const post = changed ? frameMean() : null;
-  drawGain = null; // 没切高清时成片直接用取景同样的校色
-  // 成片以取景器为准：iPhone 高清帧会自己调暖、加浓、加对比，这里按"取景帧/高清帧"反向抵消，
-  // 再叠加取景器同样的校色，成片就和取景器看到的一样。取景器本身的校色不再学习，保持稳定。
-  drawLook = null;
-  if (changed && pre && post) {
-    drawGain = previewGain.map((g, i) => g * clampN(pre[i] / post[i], 0.75, 1.33));
-    const con = clampN((post.lstd / post.lm) / (pre.lstd / pre.lm), 0.8, 1.25), sat = clampN(post.sat / pre.sat, 0.75, 1.4);
-    drawLook = [previewLook[0] / con, previewLook[1] / sat];
-  } else if (changed) { drawGain = previewGain.slice(); drawLook = previewLook.slice(); }
+  drawGain = null; drawLook = null; // 成片走和取景完全一样的渲染，再按量出来的差别对齐
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
-  try { captureFrame(shotSub0, shotTarget0); } finally { drawGain = null; drawLook = null; capturing = false; restorePreview(changed); }
+  try { captureFrame(shotSub0, shotTarget0, changed ? pre : null); } finally { drawGain = null; drawLook = null; capturing = false; restorePreview(changed); }
 }
-function captureFrame(shotSub0, shotTarget0) {
+function captureFrame(shotSub0, shotTarget0, pre) {
   const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
   const cv = document.createElement('canvas'); cv.width = vw; cv.height = vh;
   if (!captureGL || captureGL.canvas.width !== vw || captureGL.canvas.height !== vh) captureGL = makeGL(cv, true);
   captureGL.draw(video, vw, vh, state.facing === 'user', cropUV(r));
+  const post = pre && statsOf(captureGL.canvas);
+  if (post) { // 每个通道：成片 = a × 成片 + b，让平均和反差都等于取景
+    const a = [0, 1, 2].map((k) => clampN(pre.sd[k] / post.sd[k], 0.7, 1.4));
+    const b = [0, 1, 2].map((k) => clampN(pre.m[k] - a[k] * post.m[k], -0.2, 0.2));
+    outMap = { a, b }; try { captureGL.draw(video, vw, vh, state.facing === 'user', cropUV(r)); } finally { outMap = null; }
+  }
   const full = captureGL.canvas;
   const shotSub = shotSub0, shotTarget = shotTarget0;
   const shotTilt = state.level && tilt != null ? tilt * (state.flipLevel ? -1 : 1) : 0;
