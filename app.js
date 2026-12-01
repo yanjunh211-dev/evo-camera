@@ -1539,12 +1539,12 @@ async function toggleRecord() {
   // iOS 上单独再要一次麦克风，有时会把正在用的摄像头停掉：发现摄像头断了就重新打开
   const vt = stream && stream.getVideoTracks()[0];
   if (!vt || vt.readyState === 'ended' || vt.muted) { try { await openCamera(); await nextVideoFrame(); } catch (e) {} }
-  const r = srcRect(), k = Math.min(1, 1080 / Math.min(r.sw, r.sh));
+  const r = srcRect(), k = 1; // 录像按相机原始分辨率录（取景 1920×1440），不再缩到 1080
   const cv = document.createElement('canvas'); cv.width = Math.round(r.sw * k / 2) * 2; cv.height = Math.round(r.sh * k / 2) * 2;
   const gl = makeGL(cv, true); gl.draw(video, cv.width, cv.height, state.facing === 'user', cropUV(r));
   const vs = cv.captureStream(30); if (audio) audio.getAudioTracks().forEach((tr) => vs.addTrack(tr));
   const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
-  const mr = new MediaRecorder(vs, mime ? { mimeType: mime, videoBitsPerSecond: 8e6 } : undefined); const chunks = [];
+  const mr = new MediaRecorder(vs, mime ? { mimeType: mime, videoBitsPerSecond: 24e6 } : undefined); const chunks = [];
   mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   mr.onstop = () => {
     clearInterval(rec.iv); if (audio) audio.getTracks().forEach((tr) => tr.stop());
