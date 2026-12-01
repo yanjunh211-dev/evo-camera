@@ -546,7 +546,7 @@ function showEv() {
   if (!evDrag) evHide = setTimeout(() => { if (Math.abs(state.ev) < 0.05) el.hidden = true; }, 1500);
 }
 function onTouchStart(e) {
-  if (e.touches.length === 1 && !e.target.closest('#lenses, #planbar, #engine, #evBadge')) { const t0 = e.touches[0]; evDrag = { x: t0.clientX, y: t0.clientY, ev: state.ev, on: false }; }
+  if (e.touches.length === 1 && !e.target.closest('#lenses, #planbar, #engine, #evBadge, .modesrow')) { const t0 = e.touches[0]; evDrag = { x: t0.clientX, y: t0.clientY, ev: state.ev, on: false }; }
   else evDrag = null;
   if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom, zz: state.zoom }; } }
 function onTouchMove(e) {
@@ -850,7 +850,7 @@ function detect(ts) {
 
 function onTap(e) {
   if (performance.now() - evDragAt < 400) return;
-  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar')) return;
+  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar, .modesrow')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off' || state.cap === 'video') return;

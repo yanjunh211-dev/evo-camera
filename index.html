@@ -70,14 +70,15 @@
   #stage { position: relative; flex: 1; min-height: 0; background: var(--stage); }
   #view, #overlay { position: absolute; }
   #view { border-radius: 4px; }
-  #hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--sheet); color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,0.12); transition: background .2s, color .2s; }
+  #hint { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--sheet); color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,0.12); transition: background .2s, color .2s; }
   #hint.ok { background: var(--ok); color: var(--on-ok); }
   #score, #engine { position: absolute; bottom: 12px; font-size: 11px; color: var(--muted); background: var(--sheet); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
   #score { right: 12px; font-family: var(--mono); }
   #score:empty { display: none; }
   #engine { left: 12px; pointer-events: auto; cursor: pointer; }
-  .top { min-height: 50px; padding-bottom: 4px; }
-  .modesrow { display: flex; justify-content: center; padding: 0 14px 8px; }
+  .top { min-height: 50px; padding-top: 14px; padding-bottom: 6px; }
+  .modesrow { position: absolute; left: 0; right: 0; top: 8px; z-index: 3; display: flex; justify-content: center; padding: 0 14px; pointer-events: none; }
+  .modesrow .modes { pointer-events: auto; background: var(--sheet); box-shadow: 0 1px 6px rgba(0,0,0,0.12); }
   .iconbtn { position: relative; }
   .iconbtn .badge { position: absolute; right: -2px; bottom: -2px; font-style: normal; font-size: 10px; font-weight: 700; background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 1px 4px; line-height: 1.2; }
   .iconbtn .badge:empty { display: none; }
@@ -85,7 +86,7 @@
   #btnFlash.off #flashSlash { display: inline; }
   .pillbtn { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 13px; font-weight: 600; font-family: var(--mono); }
   #lenses { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(20,20,18,0.45); }
-  #planbar { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; }
+  #planbar { position: absolute; left: 50%; top: 94px; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; }
   #planbar button { display: flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: rgba(20,20,18,0.55); color: #fff; font-size: 12px; font-weight: 600; }
   #planbar .ic { font-size: 14px; color: #ffd25a; }
   #altCount { font-family: var(--mono); color: rgba(255,255,255,0.7); font-weight: 500; }
@@ -96,14 +97,14 @@
   #lenses button { width: 34px; height: 34px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.25); }
   #lenses button[aria-pressed="true"] { width: auto; min-width: 40px; padding: 0 8px; border-radius: 999px; background: rgba(255,255,255,0.9); color: #1f1e1b; font-size: 12px; }
   #countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; font-weight: 700; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,0.45); pointer-events: none; font-family: var(--serif); }
-  #toast { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 13px; padding: 7px 12px; border-radius: 10px; max-width: 86%; text-align: center; pointer-events: none; }
+  #toast { position: absolute; left: 50%; top: 136px; transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 13px; padding: 7px 12px; border-radius: 10px; max-width: 86%; text-align: center; pointer-events: none; }
   #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
 
-  .bottom { padding: 8px 0 10px; }
-  .filters { display: flex; gap: 10px; overflow-x: auto; padding: 4px max(14px, env(safe-area-inset-left, 0px)) 10px; scrollbar-width: none; }
+  .bottom { padding: 6px 0 6px; }
+  .filters { display: flex; gap: 10px; overflow-x: auto; padding: 2px max(14px, env(safe-area-inset-left, 0px)) 6px; scrollbar-width: none; }
   .filters::-webkit-scrollbar { display: none; }
   .filters button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
-  .filters .sw { display: block; width: 50px; height: 50px; background: var(--chip); border-radius: 12px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.06); }
+  .filters .sw { display: block; width: 46px; height: 46px; background: var(--chip); border-radius: 12px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.06); }
   .filters button[aria-pressed="true"] { color: var(--fg); font-weight: 600; }
   .filters button[aria-pressed="true"] .sw { border-color: var(--accent); }
   .controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 max(22px, env(safe-area-inset-left, 0px)); }
@@ -117,7 +118,8 @@
   #shutter.ready::after { background: var(--ok); }
   #ring { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); transform: rotate(-90deg); pointer-events: none; }
   #ringArc { stroke: var(--ok); }
-  .autolab { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; min-height: 1.3em; }
+  .autolab { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
+  .autolab:empty { display: none; }
 
   .sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--sheet); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border-radius: 18px 18px 0 0; box-shadow: 0 -4px 24px rgba(0,0,0,0.12); padding: 16px max(18px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px)); z-index: 20; max-height: 80%; overflow-y: auto; }
   .sheet h2 { margin: 0 0 12px; font-size: 17px; font-family: var(--serif); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
@@ -136,10 +138,10 @@
   #review { position: fixed; inset: 0; background: var(--bg); z-index: 30; display: flex; flex-direction: column; padding: calc(10px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)); gap: 10px; }
   #review header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   #review header > button { color: var(--accent); font-size: 15px; font-weight: 600; }
-  .capmode { display: flex; justify-content: center; padding: 0 0 8px; }
+  .capmode { display: flex; justify-content: center; padding: 0 0 6px; }
   .capmode .seg button { padding: 4px 14px; font-size: 12px; }
   #shutter.rec::after { border-radius: 10px; width: 30px; height: 30px; background: #d6453d; }
-  #recTime { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: #d6453d; color: #fff; font-family: var(--mono); font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 8px; }
+  #recTime { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); background: #d6453d; color: #fff; font-family: var(--mono); font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 8px; }
   #review .nav { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
   #review .nav button { width: 30px; height: 30px; border-radius: 50%; background: var(--chip); font-size: 18px; line-height: 1; color: var(--fg); }
   #review .nav button:disabled { opacity: 0.35; }
@@ -177,8 +179,7 @@
     #app { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto 1fr; padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
     .top { grid-column: 1; grid-row: 1 / 3; flex-direction: column; padding: 10px 8px; min-height: 0; }
     .top .spacer { flex: 1; }
-    .modesrow { grid-column: 2; grid-row: 1; padding: 6px 8px 4px; }
-    #stage { grid-column: 2; grid-row: 2; }
+    #stage { grid-column: 2; grid-row: 1 / 3; }
     .bottom { grid-column: 3; grid-row: 1 / 3; display: grid; grid-template-columns: auto auto; grid-template-rows: auto 1fr; padding: 8px 6px; min-height: 0; }
     .bottom .filters { grid-column: 1; grid-row: 1 / 3; min-height: 0; }
     .capmode { grid-column: 2; grid-row: 1; padding: 4px 0; }
@@ -187,8 +188,8 @@
     .filters { flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 4px 6px; gap: 8px; }
     .filters .sw { width: 42px; height: 42px; }
     .filters button { font-size: 10px; gap: 3px; }
-    #hint { font-size: 13px; padding: 5px 12px; top: 8px; }
-    #planbar { top: 44px; }
+    #hint { font-size: 13px; padding: 5px 12px; top: 48px; }
+    #planbar { top: 84px; }
     #lenses { bottom: 12px; }
   }
   #evBadge { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(20,20,18,0.55); color: #ffd25a; font-family: var(--mono); font-size: 13px; font-weight: 600; pointer-events: auto; }
@@ -229,16 +230,16 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13a2.5 2.5 0 0 1 4.3-1.7M14.5 13a2.5 2.5 0 0 1-4.3 1.7"/><path d="M13.8 9.6v1.8h-1.8M10.2 16.4v-1.8h1.8"/></svg>
     </button>
   </div>
-  <div class="modesrow">
-    <div class="modes" role="group" data-i18n-label="modesLabel">
-      <button data-mode="auto" aria-pressed="true" data-i18n="modeAuto"></button>
-      <button data-mode="thirds" aria-pressed="false" data-i18n="modeThirds"></button>
-      <button data-mode="center" aria-pressed="false" data-i18n="modeCenter"></button>
-      <button data-mode="off" aria-pressed="false" data-i18n="modeOff"></button>
-    </div>
-  </div>
-
   <div id="stage">
+    <div class="modesrow">
+      <div class="modes" role="group" data-i18n-label="modesLabel">
+        <button data-mode="auto" aria-pressed="true" data-i18n="modeAuto"></button>
+        <button data-mode="thirds" aria-pressed="false" data-i18n="modeThirds"></button>
+        <button data-mode="center" aria-pressed="false" data-i18n="modeCenter"></button>
+        <button data-mode="off" aria-pressed="false" data-i18n="modeOff"></button>
+      </div>
+    </div>
+
     <canvas id="view"></canvas>
     <canvas id="overlay"></canvas>
     <!-- 提示层：手机横过来时整层平滑转 90°，文字始终是正的 -->
