@@ -152,10 +152,11 @@ void main(){
   }
   // 色彩校准：网页拿到的相机画面偏灰偏淡，按 iPhone 原相机的成片拉黑位、提高光、加饱和
   if (base > 0.0) {
-    c = c * 0.96 - 0.03 * c * c; // 原片压暗一点、高光不发白（用户嫌太白太亮）
-    c *= vec3(0.975, 0.998, 1.035); // 比原来略冷一点（全冷一档用户觉得过了，退回一半），取景和成片同时生效
+    // 接近人眼：人眼同时看得清暗处和亮处，所以暗部稍微提亮、高光柔和收住不发白，中间调略暗；颜色基本不加浓，白平衡接近中性
+    c = c * 0.96 - 0.03 * c * c + 0.15 * c * (1.0 - c) * (1.0 - c);
+    c *= vec3(0.99, 1.0, 1.01);
     float bl = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(bl), c, 1.08);
+    c = mix(vec3(bl), c, 1.02);
     o = clamp(c, 0.0, 1.0);
   }
   // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
@@ -261,9 +262,9 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // 学到的值都限制在小范围内，防止一次拍偏（手指挡镜头、换场景、曝光没稳）把取景带歪
 const fixGain = (v) => v.map((g) => clampN(+g || 1, 0.9, 1.12));
 const fixLook = (v) => [clampN(+v[0] || 1, 0.94, 1.12), clampN(+v[1] || 1, 0.95, 1.25)];
-let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain3')); if (Array.isArray(v) && v.length === 3) return fixGain(v); } catch (e) {} return [1.03, 1.0, 0.96]; })();
+let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain4')); if (Array.isArray(v) && v.length === 3) return fixGain(v); } catch (e) {} return [1.0, 1.0, 0.99]; })();
 // 除了颜色，高清帧的对比度和饱和度也和取景不同：一起学，取景按 [对比, 饱和] 校正
-let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook3')); if (Array.isArray(v) && v.length === 2) return fixLook(v); } catch (e) {} return [1.05, 1.12]; })();
+let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook4')); if (Array.isArray(v) && v.length === 2) return fixLook(v); } catch (e) {} return [1.0, 1.03]; })();
 const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
 const meanCtx = meanCv.getContext('2d', { willReadFrequently: true });
 function frameMean() {
