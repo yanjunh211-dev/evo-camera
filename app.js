@@ -13,8 +13,8 @@ const I18N = {
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
-    p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁', p8: '蜂蜜', p9: '抹茶', p10: '暮紫', p11: '极地', p12: '樱粉', p13: '夜墨', p14: '九零', p15: '余烬', p16: '晨雾',
-    highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
+    p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁', p8: '蜂蜜', p9: '抹茶', p10: '暮紫', p11: '极地', p12: '樱粉', p13: '夜墨', p14: '九零', p15: '余烬', p16: '晨雾', p17: '霓虹', p18: '旧照', p19: '金调', p20: '银盐', p21: '海盐',
+    highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', halation: '光晕', aberration: '色散', film: '胶片曲线', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
     import: '从相册导入', photo: '拍照', video: '录像', importing: '正在处理照片…', importFail: '这张照片打不开', noRecord: '这个浏览器不支持录像', videoNote: '带滤镜的视频',
@@ -38,8 +38,8 @@ const I18N = {
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
-    p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid', p8: 'Honey', p9: 'Matcha', p10: 'Dusk', p11: 'Polar', p12: 'Rosé', p13: 'Noir', p14: 'Nineties', p15: 'Ember', p16: 'Mist',
-    highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
+    p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid', p8: 'Honey', p9: 'Matcha', p10: 'Dusk', p11: 'Polar', p12: 'Rosé', p13: 'Noir', p14: 'Nineties', p15: 'Ember', p16: 'Mist', p17: 'Neon', p18: 'Keepsake', p19: 'Gilded', p20: 'Silver', p21: 'Sea Salt',
+    highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', halation: 'Halation', aberration: 'Fringing', film: 'Film curve', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
     import: 'Import from Photos', photo: 'Photo', video: 'Video', importing: 'Processing photo…', importFail: 'Couldn’t open this photo', noRecord: 'This browser can’t record video', videoNote: 'Video with filter',
@@ -99,6 +99,9 @@ const PARAMS = [
   { key: 'shadows', min: -1, max: 1, step: 0.01, def: 0 },
   { key: 'sharpness', min: 0, max: 1, step: 0.01, def: 0 },
   { key: 'leak', min: 0, max: 1, step: 0.01, def: 0 },
+  { key: 'halation', min: 0, max: 1, step: 0.01, def: 0 },
+  { key: 'aberration', min: 0, max: 1, step: 0.01, def: 0 },
+  { key: 'film', min: 0, max: 1, step: 0.01, def: 0 },
 ];
 // 分离色调：[阴影 r,g,b, 高光 r,g,b, 强度]，只由滤镜预设决定
 const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
@@ -107,7 +110,7 @@ const PRESETS = [
   { p: { exposure: 0.1, contrast: 1.05, saturation: 1.1, temp: 0.45, fade: 0.1, vignette: 0.25 } },
   { p: { contrast: 1.12, saturation: 1.15, temp: 0.15, tint: -0.25, vignette: 0.2, split: [0.0, 0.35, 0.45, 1.0, 0.6, 0.3, 0.35] } },
   { p: { exposure: 0.15, contrast: 0.85, saturation: 0.7, fade: 0.55, temp: -0.05, highlights: -0.2 } },
-  { p: { contrast: 1.08, saturation: 0.9, temp: 0.25, tint: 0.1, fade: 0.3, grain: 0.45, vignette: 0.35, split: [0.15, 0.3, 0.3, 1.0, 0.85, 0.6, 0.25] } },
+  { p: { contrast: 1.08, saturation: 0.9, temp: 0.25, tint: 0.1, fade: 0.3, grain: 0.45, vignette: 0.35, halation: 0.35, film: 0.7, split: [0.15, 0.3, 0.3, 1.0, 0.85, 0.6, 0.25] } },
   { p: { exposure: -0.05, contrast: 1.05, saturation: 0.95, temp: -0.5, vignette: 0.2 } },
   { p: { contrast: 1.3, saturation: 0, grain: 0.3, vignette: 0.3 } },
   { p: { contrast: 1.15, saturation: 1.45, vignette: 0.15, sharpness: 0.3 } },
@@ -117,9 +120,19 @@ const PRESETS = [
   { p: { exposure: 0.25, contrast: 0.9, saturation: 0.75, temp: -0.35, highlights: 0.1, shadows: 0.2 } },
   { p: { exposure: 0.15, contrast: 0.9, saturation: 0.9, tint: -0.22, fade: 0.3, split: [0.4, 0.25, 0.35, 1.0, 0.8, 0.85, 0.35] } },
   { p: { contrast: 1.45, saturation: 0, shadows: -0.3, grain: 0.4, vignette: 0.5, sharpness: 0.25 } },
-  { p: { contrast: 1.0, saturation: 1.15, temp: 0.2, fade: 0.35, grain: 0.5, leak: 0.4, vignette: 0.3 }, date: true },
-  { p: { contrast: 1.2, saturation: 1.1, temp: 0.4, shadows: -0.1, leak: 0.6, vignette: 0.4, split: [0.35, 0.1, 0.05, 1.0, 0.75, 0.45, 0.3] } },
+  { p: { contrast: 1.0, saturation: 1.15, temp: 0.2, fade: 0.35, grain: 0.5, leak: 0.4, vignette: 0.3, halation: 0.3, aberration: 0.35, film: 0.5 }, date: true },
+  { p: { contrast: 1.2, saturation: 1.1, temp: 0.4, shadows: -0.1, leak: 0.6, vignette: 0.4, halation: 0.5, film: 0.6, split: [0.35, 0.1, 0.05, 1.0, 0.75, 0.45, 0.3] } },
   { p: { exposure: 0.1, contrast: 0.85, saturation: 0.35, temp: -0.15, fade: 0.4, grain: 0.2 } },
+  // 霓虹：夜景，青品分离 + 强光晕
+  { p: { exposure: 0.05, contrast: 1.15, saturation: 1.2, temp: -0.2, tint: -0.2, halation: 0.75, aberration: 0.3, film: 0.5, vignette: 0.3, split: [0.0, 0.35, 0.5, 1.0, 0.45, 0.75, 0.45] } },
+  // 旧照：褪色的老相纸
+  { p: { exposure: 0.1, contrast: 0.88, saturation: 0.7, temp: 0.35, tint: 0.1, fade: 0.6, grain: 0.4, vignette: 0.45, film: 0.8, aberration: 0.2, split: [0.35, 0.3, 0.2, 1.0, 0.92, 0.75, 0.35] } },
+  // 金调：暖色胶片，高光发金
+  { p: { exposure: 0.05, contrast: 1.08, saturation: 1.05, temp: 0.5, shadows: 0.1, halation: 0.45, grain: 0.3, film: 0.85, vignette: 0.25, split: [0.3, 0.2, 0.15, 1.0, 0.8, 0.4, 0.4] } },
+  // 银盐：黑白胶片，粗颗粒 + 柔和肩部
+  { p: { contrast: 1.2, saturation: 0, grain: 0.6, film: 1, halation: 0.25, vignette: 0.35, sharpness: 0.2 } },
+  // 海盐：清透的冷调胶片
+  { p: { exposure: 0.15, contrast: 0.95, saturation: 0.85, temp: -0.3, tint: -0.1, fade: 0.2, grain: 0.25, film: 0.7, halation: 0.2, split: [0.1, 0.3, 0.35, 0.95, 1.0, 1.0, 0.3] } },
 ];
 const state = {
   params: Object.fromEntries(PARAMS.map((p) => [p.key, p.def])),
@@ -137,17 +150,34 @@ const VS = `attribute vec2 p; varying vec2 uv; uniform float mirror;
 void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p.y*0.5); gl_Position = vec4(p,0.,1.); }`;
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
-uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, strength, seed;
+uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed;
 uniform vec2 res; uniform vec4 crop; uniform vec3 splitS, splitH; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
   vec3 o = texture2D(tex, tuv).rgb;
   vec3 c = o;
+  // 色散：越靠边红蓝通道错开越多，像老镜头
+  if (aberration > 0.0) {
+    vec2 dd = (uv - 0.5) * aberration * 0.012 * crop.zw;
+    c.r = texture2D(tex, tuv + dd).r; c.b = texture2D(tex, tuv - dd).b;
+  }
   if (sharpness > 0.0) {
     vec2 px = crop.zw / res;
     vec3 blur = (texture2D(tex, tuv + vec2(px.x, 0.0)).rgb + texture2D(tex, tuv - vec2(px.x, 0.0)).rgb + texture2D(tex, tuv + vec2(0.0, px.y)).rgb + texture2D(tex, tuv - vec2(0.0, px.y)).rgb) * 0.25;
     c += (c - blur) * sharpness * 1.6;
+  }
+  // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
+  if (halation > 0.0) {
+    vec2 hr = crop.zw * vec2(res.y / res.x, 1.0) * 0.009;
+    vec3 hs = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.785398;
+      vec3 t = texture2D(tex, tuv + vec2(cos(a), sin(a)) * hr).rgb + texture2D(tex, tuv + vec2(cos(a + 0.39), sin(a + 0.39)) * hr * 2.2).rgb;
+      hs += max(t - 1.4, 0.0);
+    }
+    float hl = dot(hs, vec3(0.333)) / 8.0;
+    c += vec3(1.0, 0.32, 0.12) * hl * halation * 2.2;
   }
   c *= pow(2.0, exposure);
   c.r += temp * 0.08; c.b -= temp * 0.08; c.g += tint * 0.05;
@@ -162,6 +192,14 @@ void main(){
     c = mix(c, c * 0.6 + splitS * 0.4, splitA * (1.0 - sl) * 0.8);
     c = mix(c, c * 0.7 + splitH * 0.3, splitA * sl * 0.8);
   }
+  // 胶片曲线：暗部抬起一点、高光柔和滚降，不会死白
+  if (film > 0.0) {
+    vec3 fc = clamp(c, 0.0, 1.5);
+    vec3 toe = fc * fc * (3.0 - 2.0 * fc);
+    vec3 sh = 1.0 - exp(-fc * 2.2);
+    vec3 fl = mix(toe, sh / (1.0 - exp(-2.2)), smoothstep(0.35, 0.85, fc));
+    c = mix(c, fl * 0.96 + 0.025, film);
+  }
   c = c * (1.0 - fade * 0.22) + fade * 0.1;
   vec2 d = uv - 0.5; d.x *= res.x / res.y;
   float v = smoothstep(0.85, 0.25, length(d) / max(1.0, res.x / res.y) * 1.25);
@@ -170,8 +208,15 @@ void main(){
     float lk = smoothstep(0.75, 0.0, distance(uv, vec2(1.05, 0.15))) + 0.6 * smoothstep(0.5, 0.0, distance(uv, vec2(-0.05, 0.95)));
     c = 1.0 - (1.0 - c) * (1.0 - vec3(1.0, 0.45, 0.15) * lk * leak * 0.8);
   }
-  vec2 g = floor(uv * res / max(1.0, res.y / 1400.0));
-  c += (hash(g) - 0.5) * grain * 0.16;
+  // 颗粒：中间调最明显、亮部暗部少，两种大小叠加，带一点彩色
+  if (grain > 0.0) {
+    float gs = max(1.0, res.y / 1400.0);
+    vec2 g = floor(uv * res / gs), g2 = floor(uv * res / (gs * 2.0));
+    float n = (hash(g) - 0.5) * 0.65 + (hash(g2 + 17.0) - 0.5) * 0.35;
+    float gl = clamp(dot(c, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+    float amt = grain * 0.2 * (0.35 + 2.6 * gl * (1.0 - gl));
+    c += n * amt + (vec3(hash(g + 3.1), hash(g + 5.7), hash(g + 9.3)) - 0.5) * amt * 0.25;
+  }
   c = mix(o, c, strength);
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
