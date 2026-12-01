@@ -280,7 +280,7 @@ function frameMean() {
   } catch (e) { return null; }
 }
 function makeGL(canvas, preserve) {
-  const gl = canvas.getContext('webgl', { preserveDrawingBuffer: !!preserve, premultipliedAlpha: false, antialias: false });
+  const gl = canvas.getContext('webgl', { preserveDrawingBuffer: !!preserve, premultipliedAlpha: false, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL unavailable');
   const sh = (ty, s) => { const o = gl.createShader(ty); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
   const prog = gl.createProgram();
@@ -323,7 +323,8 @@ let stream = null, view = null;
 let lenses = {}, teleX = 5, torchOK = false;
 // 取景用 1280×960（4:3，和照片传感器比例一致，流畅优先）；拍照时临时切到 4032×3024 取一张高清帧
 // 取景 1920×1440 原生 4:3 高清（用户要求不降分辨率）；流畅靠减轻 AI 计算、变焦时暂停识别来保证
-const PREVIEW_RES = { width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } };
+// 60 帧取景：快速移动时画面更连贯，不会一顿一顿像撕裂（iPhone 支持 1920×1440@60，不支持时系统自动用 30）
+const PREVIEW_RES = { width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 60 } };
 const PHOTO_RES = { width: { ideal: 4032 }, height: { ideal: 3024 } };
 // hw：用系统的多镜头虚拟相机 + 硬件变焦时，切换镜头是平滑的，不用重开相机
 let hw = null, camInfo = ''; // { min, max, ultra }，ultra 表示变焦 1.0 对应超广角
@@ -1090,7 +1091,8 @@ let missCount = 0;
 const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let newVideoFrame = true;
 let lastVF = performance.now(), lastVT = -1, resumeAt = 0;
-function onVideoFrame() { newVideoFrame = true; lastVF = performance.now(); if (hwAppliedNext != null && ++hwAppliedWait >= 2) { hwApplied = hwAppliedNext; hwAppliedNext = null; } video.requestVideoFrameCallback(onVideoFrame); }
+function onVideoFrame() { newVideoFrame = true; renderView(); // 新画面一到就立刻画，不等下一次屏幕刷新，延迟更低、节奏更稳
+  lastVF = performance.now(); if (hwAppliedNext != null && ++hwAppliedWait >= 2) { hwApplied = hwAppliedNext; hwAppliedNext = null; } video.requestVideoFrameCallback(onVideoFrame); }
 // 保存照片时弹出系统分享面板、切到别的 App 再回来，iOS 可能把相机画面暂停或停掉：检测到画面不动就自动恢复
 async function resumeCamera(force) {
   const now = performance.now(); if (!stream || capturing || now - resumeAt < 2500) return; resumeAt = now;
@@ -1109,14 +1111,21 @@ function watchCamera(ts) {
 addEventListener('pageshow', () => resumeCamera(false));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastVF = performance.now(); setTimeout(() => resumeCamera(false), 300); } });
 if (hasRVFC) video.requestVideoFrameCallback(onVideoFrame);
+let drewFlag = false;
+function renderView() {
+  if (!video.videoWidth || !viewCv.width || !view || hqHold) return;
+  newVideoFrame = false; drewFlag = true; stabStep();
+  const r = srcRect(), uv = viewUV(r); view.draw(video, r.sw, r.sh, state.facing === 'user', uv);
+  if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', uv);
+}
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
   stepAf(ts); watchCamera(ts);
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
-  let drew = false;
-  if (viewCv.width && view && !hqHold && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; drew = true; stabStep(); const r = srcRect(), uv = viewUV(r); view.draw(video, r.sw, r.sh, state.facing === 'user', uv); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', uv); }
+  if (newVideoFrame || !hasRVFC) renderView();
+  const drew = drewFlag; drewFlag = false;
   const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
   if (aiOn && zoomWant == null && !dialOn) sendFrame(ts);
   const zooming = zoomWant != null || dialOn; // 变焦时暂停 AI 计算，让转盘跟手
