@@ -532,7 +532,6 @@ function openTool(name) {
   tp.dataset.open = open; tp.hidden = !open;
   document.querySelectorAll('.tool[data-tool]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.tool === open)));
   $('btnFilter').setAttribute('aria-expanded', String(open === 'filter'));
-  setTimeout(layout, 0); // 调节条占了位置，取景区跟着重新排
 }
 function syncFilterDot() { try { const c = $('filterDot').getContext('2d'), sw = $('filters').children[state.preset].firstChild; c.clearRect(0, 0, 100, 100); c.drawImage(sw, 0, 0, 100, 100); } catch (e) {} }
 let countdown = null;
@@ -586,7 +585,8 @@ let box = { x: 0, y: 0, w: 1, h: 1 };
 function layout() {
   const sr = srcRect(), vw = sr.sw, vh = sr.sh;
   const sw = stage.clientWidth, sh = stage.clientHeight;
-  const s = Math.min(sw / vw, sh / vh);
+  // 竖屏时取景永远铺满屏幕宽度（左右不留白边），太高就上下略裁；Safari 横屏时完整放进去
+  const s = pageLandscape() ? Math.min(sw / vw, sh / vh) : sw / vw;
   box = { w: vw * s, h: vh * s }; box.x = (sw - box.w) / 2; box.y = (sh - box.h) / 2;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   for (const c of [viewCv, ov]) {
