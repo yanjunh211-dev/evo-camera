@@ -236,7 +236,7 @@ void main(){
 
 // 拍照时临时切到高分辨率，系统的自动曝光/白平衡会和取景时略有不同：
 // 拍照前后各取一小块画面算平均色，按比例校回来，保证拍出来和取景看到的一样
-let drawGain = null;
+let drawGain = null, drawLook = null; // 拍高清帧时让成片按取景器颜色出图（用户以取景器为准）
 // 取景校色：iPhone 拍高清帧时系统处理出来的颜色（更暖、更浓）和取景画面不同，用户要以成片为准。
 // 每拍一张，就用"高清帧平均色 / 取景平均色"更新这个比例并记住，取景按它校色，成片保持原样
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -285,7 +285,7 @@ function makeGL(canvas, preserve) {
       gl.uniform1f(u.strength, strength ?? state.strength);
       const live = !drawGain && (!params || base); // 取景画面（拍高清时 drawGain 会设成 1，成片不校）
       const G = drawGain || (live ? previewGain : [1, 1, 1]); gl.uniform3f(u.gain, G[0], G[1], G[2]);
-      const L = live ? previewLook : [1, 1]; gl.uniform2f(u.plook, L[0], L[1]);
+      const L = drawLook || (live ? previewLook : [1, 1]); gl.uniform2f(u.plook, L[0], L[1]);
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
@@ -1295,19 +1295,17 @@ async function capture() {
   const pre = frameMean();
   const changed = await grabHQ();
   const post = changed ? frameMean() : null;
-  drawGain = changed ? [1, 1, 1] : null; // 高清帧不校色（以成片为准）；没切高清时成片就用取景同样的校色，保证一致
-  // 只在画面稳定、可信时才学：太暗、几乎没细节（手指挡住）、前后亮度差太多（换了场景或曝光没稳）都跳过
-  const bri = pre && post ? post.lm / pre.lm : 0;
-  if (pre && post && pre.lm > 30 && pre.lstd > 12 && bri > 0.8 && bri < 1.25 && post.map((v, i) => v / pre[i]).every((r) => r > 0.75 && r < 1.33)) {
-    const k = 0.25; // 每次只挪一点，慢慢靠近成片
-    previewGain = fixGain(previewGain.map((g, i) => g * (1 - k) + (post[i] / pre[i]) * k));
-    // 对比用"相对对比"（标准差/平均亮度），避免把亮度变化算成两遍
-    const con = (post.lstd / post.lm) / (pre.lstd / pre.lm), sat = post.sat / pre.sat;
-    previewLook = fixLook([previewLook[0] * (1 - k) + con * k, previewLook[1] * (1 - k) + sat * k]);
-    try { localStorage.setItem('evo.pgain3', JSON.stringify(previewGain)); localStorage.setItem('evo.plook3', JSON.stringify(previewLook)); } catch (e) {}
-  }
+  drawGain = null; // 没切高清时成片直接用取景同样的校色
+  // 成片以取景器为准：iPhone 高清帧会自己调暖、加浓、加对比，这里按"取景帧/高清帧"反向抵消，
+  // 再叠加取景器同样的校色，成片就和取景器看到的一样。取景器本身的校色不再学习，保持稳定。
+  drawLook = null;
+  if (changed && pre && post) {
+    drawGain = previewGain.map((g, i) => g * clampN(pre[i] / post[i], 0.75, 1.33));
+    const con = clampN((post.lstd / post.lm) / (pre.lstd / pre.lm), 0.8, 1.25), sat = clampN(post.sat / pre.sat, 0.75, 1.4);
+    drawLook = [previewLook[0] / con, previewLook[1] / sat];
+  } else if (changed) { drawGain = previewGain.slice(); drawLook = previewLook.slice(); }
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
-  try { captureFrame(shotSub0, shotTarget0); } finally { drawGain = null; capturing = false; restorePreview(changed); }
+  try { captureFrame(shotSub0, shotTarget0); } finally { drawGain = null; drawLook = null; capturing = false; restorePreview(changed); }
 }
 function captureFrame(shotSub0, shotTarget0) {
   const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
