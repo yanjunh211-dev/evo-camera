@@ -231,6 +231,9 @@ void main(){
 // 拍照时临时切到高分辨率，系统的自动曝光/白平衡会和取景时略有不同：
 // 拍照前后各取一小块画面算平均色，按比例校回来，保证拍出来和取景看到的一样
 let drawGain = null;
+// 取景校色：iPhone 拍高清帧时系统处理出来的颜色（更暖、更浓）和取景画面不同，用户要以成片为准。
+// 每拍一张，就用"高清帧平均色 / 取景平均色"更新这个比例并记住，取景按它校色，成片保持原样
+let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain')); if (Array.isArray(v) && v.length === 3) return v; } catch (e) {} return [1.06, 0.98, 0.88]; })();
 const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
 const meanCtx = meanCv.getContext('2d', { willReadFrequently: true });
 function frameMean() {
@@ -263,7 +266,7 @@ function makeGL(canvas, preserve) {
       for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
       if (!params) { gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); gl.uniform1f(u.temp, (P.temp ?? 0) + state.wb); } // 取景和拍照都带上滑动调的曝光
       gl.uniform1f(u.strength, strength ?? state.strength);
-      const G = drawGain || [1, 1, 1]; gl.uniform3f(u.gain, G[0], G[1], G[2]);
+      const G = drawGain || (!params || base ? previewGain : [1, 1, 1]); gl.uniform3f(u.gain, G[0], G[1], G[2]);
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
@@ -1273,7 +1276,11 @@ async function capture() {
   const pre = frameMean();
   const changed = await grabHQ();
   const post = changed ? frameMean() : null;
-  drawGain = pre && post ? pre.map((v, i) => Math.max(0.75, Math.min(1.33, v / post[i]))) : null;
+  drawGain = changed ? [1, 1, 1] : null; // 高清帧不校色（以成片为准）；没切高清时成片就用取景同样的校色，保证一致
+  if (pre && post) {
+    previewGain = previewGain.map((g, i) => g * 0.4 + Math.max(0.7, Math.min(1.45, post[i] / pre[i])) * 0.6);
+    try { localStorage.setItem('evo.pgain', JSON.stringify(previewGain)); } catch (e) {}
+  }
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
   try { captureFrame(shotSub0, shotTarget0); } finally { drawGain = null; capturing = false; restorePreview(changed); }
 }
