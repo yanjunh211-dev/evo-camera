@@ -106,8 +106,8 @@ const PARAMS = [
 // 分离色调：[阴影 r,g,b, 高光 r,g,b, 强度]，只由滤镜预设决定
 const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
 const PRESETS = [
-  // 原片：干净、真实，只做轻微的高光柔化，不加色
-  { p: { film: 0.3, contrast: 1.03 } },
+  // 原片：偏自然真实，不加任何风格（只有所有画面共用的轻微校准）
+  { p: {} },
   { p: { exposure: 0.1, contrast: 1.05, saturation: 1.1, temp: 0.45, fade: 0.1, vignette: 0.25 } },
   { p: { contrast: 1.12, saturation: 1.15, temp: 0.15, tint: -0.25, vignette: 0.2, split: [0.0, 0.35, 0.45, 1.0, 0.6, 0.3, 0.35] } },
   { p: { exposure: 0.15, contrast: 0.85, saturation: 0.7, fade: 0.55, temp: -0.05, highlights: -0.2 } },
