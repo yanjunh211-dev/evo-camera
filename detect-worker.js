@@ -16,11 +16,16 @@ async function init() {
     runningMode: 'VIDEO', minDetectionConfidence: 0.6,
   });
   postMessage({ type: 'ready', stage: 'face' });
-  obj = await ObjectDetector.createFromOptions(fs, {
-    baseOptions: { modelAssetPath: base + 'models/efficientdet_lite2.tflite', delegate: 'CPU' },
-    runningMode: 'VIDEO', scoreThreshold: 0.4, maxResults: 8,
-  });
-  postMessage({ type: 'ready', stage: 'both' });
+  try {
+    obj = await ObjectDetector.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: base + 'models/efficientdet_lite2.tflite', delegate: 'CPU' },
+      runningMode: 'VIDEO', scoreThreshold: 0.4, maxResults: 8,
+    });
+    postMessage({ type: 'ready', stage: 'both' });
+  } catch (err) {
+    // 物体模型加载失败时，人脸识别照样能用
+    obj = null; postMessage({ type: 'ready', stage: 'faceOnly' });
+  }
 }
 
 // 返回所有候选：faces 每帧都有；objs 为 undefined 表示这一帧没跑物体检测

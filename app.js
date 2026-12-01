@@ -66,7 +66,7 @@ function applyLang() {
   document.querySelectorAll('#filters button, #editFilters button').forEach((b) => { const i = [...b.parentNode.children].indexOf(b); b.lastChild.textContent = t('p' + i); });
   document.querySelectorAll('#sliders label').forEach((l, i) => { l.textContent = t(PARAMS[i].key); });
   $('autolab').textContent = state.autoShoot ? t('autoOn') : '';
-  $('engine').textContent = t('engine') + t(engineKey);
+  showEngine();
   document.title = 'Evo Camera';
   syncSegs();
   if (typeof syncTopBar === 'function') syncTopBar();
@@ -484,17 +484,28 @@ let aiOk = false; // AI 模型可用
 const stillWaiters = new Map();
 const detCv = document.createElement('canvas');
 const detCtx = detCv.getContext('2d');
+let loadTries = 0, loadErr = '', workerSentAt = 0;
+function showEngine() { $('engine').textContent = t('engine') + t(engineKey) + (engineKey === 'engSal' && loadErr ? ` (${loadErr})` : ''); }
+function killWorker() { for (const done of stillWaiters.values()) done([]); stillWaiters.clear(); if (worker) { try { worker.terminate(); } catch (e) {} } worker = null; workerReady = false; workerBusy = false; }
+// 加载失败（网络慢、手机内存紧张、切到后台被系统回收）时自动重试，不再永久退回简易识别
+function workerFailed(msg) {
+  console.warn('AI 识别出错', msg);
+  loadErr = String(msg || '').slice(0, 40);
+  killWorker(); aiOk = false; aiFaces = []; aiObjs = [];
+  if (loadTries < 4) { engineKey = 'engLoading'; showEngine(); $('engine').hidden = false; setTimeout(loadModels, 1500 * loadTries); }
+  else { engineKey = 'engSal'; showEngine(); $('engine').hidden = false; }
+}
 function loadModels() {
-  try {
-    worker = new Worker('./detect-worker.js');
-  } catch (e) { engineKey = 'engSal'; $('engine').textContent = t('engine') + t(engineKey); return; }
+  if (worker) return;
+  loadTries++;
+  try { worker = new Worker('./detect-worker.js'); } catch (e) { workerFailed(e.message); return; }
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'ready') {
-      workerReady = true; aiOk = true; engineKey = m.stage === 'face' ? 'engFaceLoading' : 'engBoth';
-      $('engine').textContent = t('engine') + t(engineKey);
-      if (m.stage === 'face') engineKey = 'engFace';
-      else setTimeout(() => { $('engine').hidden = true; }, 3000); // 加载完成后收起，省出位置
+      workerReady = true; aiOk = true; loadErr = '';
+      engineKey = m.stage === 'face' ? 'engFaceLoading' : m.stage === 'faceOnly' ? 'engFace' : 'engBoth';
+      showEngine();
+      if (m.stage !== 'face') { loadTries = 0; setTimeout(() => { if (aiOk) $('engine').hidden = true; }, 3000); } // 加载完成后收起
     } else if (m.type === 'result' && stillWaiters.has(m.id)) {
       const done = stillWaiters.get(m.id); stillWaiters.delete(m.id);
       done(m.res ? m.res.faces.concat(m.res.objs || []) : []);
@@ -502,19 +513,18 @@ function loadModels() {
       workerBusy = false;
       if (m.res) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
       detInterval = Math.min(450, Math.max(150, m.ms * 1.5)); // 手机忙时自动放慢识别频率
-    } else if (m.type === 'error') {
-      console.warn('AI 模型加载失败，改用简易识别', m.message);
-      worker.terminate(); worker = null; workerReady = false; aiOk = engineKey === 'engFace';
-      if (engineKey !== 'engFace') engineKey = 'engSal';
-      $('engine').textContent = t('engine') + t(engineKey);
-    }
+    } else if (m.type === 'error') workerFailed(m.message);
   };
-  worker.onerror = (e) => { console.warn(e.message); worker = null; workerReady = false; engineKey = 'engSal'; $('engine').textContent = t('engine') + t(engineKey); };
+  worker.onerror = (e) => { e.preventDefault && e.preventDefault(); workerFailed(e.message || 'worker'); };
 }
+// 点左下角的识别标签可以手动重试
+$('engine').addEventListener('click', () => { if (engineKey === 'engSal') { loadTries = 0; loadModels(); } });
 async function sendFrame(ts) {
+  // 后台线程 3 秒没回应（比如切出去再回来被系统挂掉）就重启它
+  if (worker && workerBusy && ts - workerSentAt > 3000) { workerFailed('timeout'); return; }
   if (!worker || !workerReady || workerBusy || ts - lastSent < detInterval) return;
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
-  lastSent = ts; workerBusy = true;
+  lastSent = ts; workerSentAt = ts; workerBusy = true;
   try {
     const r = srcRect(), k = 512 / Math.max(r.sw, r.sh);
     const w = Math.round(r.sw * k), h = Math.round(r.sh * k);
@@ -545,7 +555,7 @@ function saliency() {
     s[i] = Math.sqrt(r * r + g * g + b * b) * (1 - 0.8 * (cx * cx + cy * cy));
   }
   const sorted = Array.from(s).sort((a, b) => b - a); const th = sorted[Math.floor(n * 0.12)];
-  if (sorted[0] < 30) return null; // 画面太平，没有明显主体
+  if (sorted[0] < 45) return null; // 画面太平（白墙、纯色桌面），没有明显主体就不乱给建议
   let sx = 0, sy = 0, sw = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const v = s[y * W + x]; if (v < th) continue;
@@ -556,7 +566,7 @@ function saliency() {
   return { cx, cy, w: (x1 - x0 + 1) / W, h: (y1 - y0 + 1) / H, label: 'subject', kind: 'sal' };
 }
 
-let lastSal = 0, salCache = null;
+let lastSal = 0, salCache = null, salMiss = 0, salSeen = 0;
 const mk = (b, extra) => ({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w, h: b.h, box: { x: b.x, y: b.y, w: b.w, h: b.h }, ...extra });
 function candidates() {
   const mir = state.facing === 'user';
@@ -660,10 +670,17 @@ function detect(ts) {
   }
   if (aiOk) return null; // AI 正常但没找到主体：不乱框，提示用户点选
   if (ts - lastSal > 200) {
-    lastSal = ts; salCache = saliency();
-    if (salCache) salCache.box = { x: salCache.cx - salCache.w / 2, y: salCache.cy - salCache.h / 2, w: salCache.w, h: salCache.h };
+    lastSal = ts; const r = saliency();
+    // 简易识别噪声大：太大的区域不算主体，并做平滑，连续 2 次都看到才出框
+    if (!r || r.w * r.h > 0.55) { salMiss++; if (salMiss > 3) { salCache = null; salSeen = 0; } }
+    else {
+      salMiss = 0; salSeen++;
+      if (salCache && near(r, salCache) < 0.3) for (const k of ['cx', 'cy', 'w', 'h']) salCache[k] += (r[k] - salCache[k]) * 0.3;
+      else salCache = r;
+      salCache.box = { x: salCache.cx - salCache.w / 2, y: salCache.cy - salCache.h / 2, w: salCache.w, h: salCache.h };
+    }
   }
-  return salCache;
+  return salSeen >= 2 ? salCache : null;
 }
 
 function onTap(e) {
@@ -776,7 +793,11 @@ function updatePlan(ts) {
   planLostAt = ts;
   // 方案一旦生成就保持住：只要还是同一个主体（位置连续），类别标签变了也不重做
   const same = plan && plan.mode === state.mode && near(plan.at, subject) < 0.3;
-  if (!same) { plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), idx: 0, born: ts, at: subject }; fsm = null; fgoal = null; }
+  if (!same) {
+    // 换方案时屏幕上的框从当前位置滑过去，不瞬间跳；只有第一次出现才播扫描动画
+    const fresh = !plan || !fsm;
+    plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), idx: 0, born: fresh ? ts : ts - 1000, at: subject }; fgoal = null;
+  }
   plan.at = { cx: subject.cx, cy: subject.cy };
   const v = plan.variants[plan.idx], f = frameFor(subject, v);
   // 目标框：小幅变化直接忽略（死区），大小变化更迟钝
