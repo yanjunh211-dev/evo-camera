@@ -261,7 +261,7 @@ let lenses = {}, teleX = 5, torchOK = false;
 const PREVIEW_RES = { width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } };
 const PHOTO_RES = { width: { ideal: 4032 }, height: { ideal: 3024 } };
 // hw：用系统的多镜头虚拟相机 + 硬件变焦时，切换镜头是平滑的，不用重开相机
-let hw = null; // { min, max, ultra }，ultra 表示变焦 1.0 对应超广角
+let hw = null, camInfo = ''; // { min, max, ultra }，ultra 表示变焦 1.0 对应超广角
 const MAX_ZOOM = 25; // 和 iPhone 原相机一样最多 25×
 async function findLenses() {
   // iPhone 的后置镜头在网页里会以不同设备出现（广角 / 超广角 / 长焦）
@@ -294,7 +294,12 @@ async function openCamera() {
   torchOK = !!caps.torch;
   hw = null;
   if (multi && caps.zoom && caps.zoom.max > caps.zoom.min) {
-    hw = { min: caps.zoom.min, max: caps.zoom.max, ultra: true };
+    // 硬件变焦值和显示倍数的换算：用相机打开时的默认变焦值当作 1×（iPhone 原相机默认就是 1×）。
+    // 默认值是 2 说明 1.0 对应超广角；是 1 说明浏览器已经按 1× 换算好了（之前一律按 2 算，1× 变成了原相机的 2×）
+    const def = track.getSettings ? track.getSettings().zoom : undefined;
+    const scale = def >= 1.5 ? def : 1;
+    hw = { min: caps.zoom.min, max: caps.zoom.max, scale, ultra: caps.zoom.min / scale <= 0.55 };
+    camInfo = `zoom ${caps.zoom.min}–${caps.zoom.max}, default ${def}, ×${scale}`;
     state.lens = 'wide'; state.dzoom = 1;
     await applyHwZoom(state.zoom);
   } else if (multi) {
@@ -351,7 +356,7 @@ function autoFrame() {
   if (Zt < 1.05 && afIdle()) return false; // 已经够大，不用再放大
   const m = Math.max(Math.abs(fbx - 0.5), Math.abs(fby - 0.5));
   let zh = hw ? Math.min(Zt, 1 / (2 * m + 1 / Zt)) : 1; // 硬件放大后偏移变大，留出数码裁剪能平移的余量
-  zh = Math.max(minZoom() / state.zoom, Math.min(hw ? hw.max / state.zoom : 1, zh));
+  zh = Math.max(minZoom() / state.zoom, Math.min(hw ? hw.max / hw.scale / state.zoom : 1, zh));
   // 数码裁剪最多 3 倍保住清晰度；偏得太多时宁可多放大一点，也要把主体移到构图位置
   const dz0 = Zt / zh, dz = Math.max(1, Math.min(3, Math.max(dz0, Math.min(dz0 * 1.3, 1 / Math.max(0.34, 1 - 2 * m * zh)))));
   const lim = (1 - 1 / dz) / 2;
@@ -378,7 +383,7 @@ function resetFrame(restoreZoom) {
 const cropUV = (r) => [r.sx / r.vw, r.sy / r.vh, r.sw / r.vw, r.sh / r.vh];
 function zoomStops() {
   if (state.facing === 'user') return [1, 2];
-  const s = []; if (lenses.ultra || hw) s.push(0.5); s.push(1, 2); s.push(lenses.tele || (hw && hw.max >= 8) ? teleX : 3); return s;
+  const s = []; if (hw ? hw.ultra : lenses.ultra) s.push(0.5); s.push(1, 2); s.push(lenses.tele || (hw && hw.max / hw.scale >= 4) ? teleX : 3); return s;
 }
 // 倍数按钮：和 iPhone 原相机一样，当前那颗显示精确倍数（如 1.6×），其余显示 .5 / 2 / 5
 const fmtZ = (z) => (Math.round(z * 10) / 10).toString().replace(/^0\./, '0.');
@@ -398,7 +403,7 @@ function renderLenses() {
   }
   drawDial();
 }
-const minZoom = () => (hw || lenses.ultra) && state.facing === 'environment' ? 0.5 : 1;
+const minZoom = () => (hw ? Math.max(0.5, Math.min(1, hw.min / hw.scale)) : lenses.ultra && state.facing === 'environment' ? 0.5 : 1);
 // 平滑过渡到目标倍数（按对数插值，看起来匀速）
 let zoomAnim = 0;
 function animateZoom(to) {
@@ -483,8 +488,8 @@ function onLensUp(e) {
 let hwPending = null, hwBusy = false;
 function applyHwZoom(z) {
   // 显示倍数 → 硬件变焦值（虚拟相机里 1.0 = 超广角 0.5×）
-  const want = Math.max(hw.min, Math.min(hw.max, z * (hw.ultra ? 2 : 1)));
-  const shown = want / (hw.ultra ? 2 : 1);
+  const want = Math.max(hw.min, Math.min(hw.max, z * hw.scale));
+  const shown = want / hw.scale;
   state.dzoom = Math.max(1, z / shown); // 超过硬件上限的部分用数码变焦
   hwPending = want; if (hwBusy) return Promise.resolve();
   hwBusy = true;
@@ -495,7 +500,7 @@ function applyHwZoom(z) {
 async function setZoom(z) {
   manualZoomAt = performance.now(); if (plan) plan.framed = true; resetFrame(false);
   z = Math.min(MAX_ZOOM, z);
-  if (hw) { state.zoom = Math.max(hw.ultra ? hw.min / 2 : 1, z); await applyHwZoom(state.zoom); renderLenses(); return; }
+  if (hw) { state.zoom = Math.max(hw.min / hw.scale, z); await applyHwZoom(state.zoom); renderLenses(); return; }
   const prevLens = state.lens;
   if (state.facing === 'environment' && z < 1 && lenses.ultra) { state.lens = 'ultra'; state.dzoom = z / 0.5; }
   else if (state.facing === 'environment' && lenses.tele && z >= teleX) { state.lens = 'tele'; state.dzoom = z / teleX; }
@@ -1512,7 +1517,7 @@ function buildUI() {
   stage.addEventListener('click', onTap);
   $('thumb').onclick = () => openReview();
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
-  $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
+  $('btnAdjust').onclick = () => { $('adjust').hidden = false; $('camInfo').textContent = camInfo && `${video.videoWidth}×${video.videoHeight} · ${camInfo}`; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
   $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; af = { z: 1, px: 0, py: 0 }; afGoal = null; afBase = null; plan = null; fsm = null; fgoal = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame'], ['optSound', 'sound']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
