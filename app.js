@@ -9,7 +9,7 @@ const I18N = {
     brand: '相机', intro: '实时识别画面主体，告诉你镜头往哪边移，构图到位就变绿。拍完还会自动扶正、裁剪出一张 AI 构图版。',
     open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 自动', modeThirds: '三分法', modeCenter: '居中', modeOff: '关', tlMode: '构图', tlEv: '曝光', tlWb: '色温', tlRatio: '画幅', tlTimer: '定时', tlImport: '导入',
     flip: '切换前后摄像头', filtersLabel: '滤镜', lastPhoto: '查看上一张', shoot: '拍照', autoShoot: '构图到位自动拍', adjust: '参数调节', done: '完成',
-    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', evTip: '上下滑动调曝光', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
+    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optStab: '录像防抖', optStabSub: '录像时自动抵消手抖，画面会略微放大', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', evTip: '上下滑动调曝光', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存', edEdit: '编辑', edAdj: '调整', edCrop: '裁剪', edCancel: '取消', edReset: '重置', edDone: '完成', edRotate: '旋转 90°', edOrig: '原始', edHold: '按住图片看修改前', edSaving: '正在生成…',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
@@ -34,7 +34,7 @@ const I18N = {
     brand: ' Camera', intro: 'Finds the subject in real time, tells you which way to move, and turns green when the framing is right. After each shot it also saves a straightened, AI-cropped version.',
     open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI auto', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off', tlMode: 'Framing', tlEv: 'EV', tlWb: 'WB', tlRatio: 'Ratio', tlTimer: 'Timer', tlImport: 'Import',
     flip: 'Switch camera', filtersLabel: 'Filters', lastPhoto: 'Last photo', shoot: 'Take photo', autoShoot: 'Shoot when framed', adjust: 'Adjust', done: 'Done',
-    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', evTip: 'Swipe up or down to adjust exposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
+    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optStab: 'Video stabilization', optStabSub: 'Smooths out hand shake while filming (slightly crops the frame)', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', evTip: 'Swipe up or down to adjust exposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both', edEdit: 'Edit', edAdj: 'Adjust', edCrop: 'Crop', edCancel: 'Cancel', edReset: 'Reset', edDone: 'Done', edRotate: 'Rotate 90°', edOrig: 'Original', edHold: 'Press and hold the photo to see the before', edSaving: 'Saving…',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
@@ -141,7 +141,7 @@ const state = {
   mode: 'off',
   autoShoot: false,
   facing: 'environment',
-  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, wb: 0, sound: true, histo: false,
+  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, wb: 0, sound: true, histo: false, stab: true,
   strength: 1, dateStamp: false, border: false, hq: true,
   cap: 'photo',
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
@@ -462,6 +462,50 @@ function resetFrame(restoreZoom) {
   aiFaces = []; aiObjs = []; reframeUntil = performance.now() + 650; ignoreUpTo = Infinity;
 }
 const cropUV = (r) => [r.sx / r.vw, r.sy / r.vh, r.sw / r.vw, r.sh / r.vh];
+// ---------- 录像防抖（软件电子防抖）----------
+// 每帧把画面缩成 128×96 的灰度小图，和上一帧做块匹配算出整体抖动的位移；
+// 把相机轨迹平滑后，取景/录像框在留出的 5% 边距里反向移动，抵消手抖（取景看到的就是录下来的）
+const STAB_M = 1.1, SW_ = 128, SH_ = 96, SRCH = 12;
+const stabCv = document.createElement('canvas'); const stabCtx = stabCv.getContext('2d', { willReadFrequently: true });
+let stab = { prev: null, px: 0, py: 0, sx: 0, sy: 0, ox: 0, oy: 0 };
+const stabOn = () => state.stab && state.cap === 'video';
+function stabReset() { stab = { prev: null, px: 0, py: 0, sx: 0, sy: 0, ox: 0, oy: 0 }; }
+function stabStep() {
+  if (!stabOn() || !video.videoWidth) { if (stab.prev) stabReset(); return; }
+  const land = video.videoWidth >= video.videoHeight, W = land ? SW_ : SH_, H = land ? SH_ : SW_;
+  if (stabCv.width !== W || stabCv.height !== H) { stabCv.width = W; stabCv.height = H; stab.prev = null; }
+  let d; try { stabCtx.drawImage(video, 0, 0, W, H); d = stabCtx.getImageData(0, 0, W, H).data; } catch (e) { return; }
+  const cur = new Float32Array(W * H); let m = 0;
+  for (let i = 0, j = 0; j < cur.length; i += 4, j++) { const l = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; cur[j] = l; m += l; }
+  m /= cur.length; for (let j = 0; j < cur.length; j++) cur[j] -= m; // 去掉整体亮度变化（自动曝光）
+  const prev = stab.prev; stab.prev = cur; if (!prev) return;
+  // 块匹配：找让 cur(x+dx, y+dy) ≈ prev(x, y) 的位移
+  const cost = new Float32Array((2 * SRCH + 1) ** 2); let best = Infinity, bx = 0, by = 0;
+  for (let dy = -SRCH; dy <= SRCH; dy++) for (let dx = -SRCH; dx <= SRCH; dx++) {
+    let e = 0;
+    for (let y = SRCH; y < H - SRCH; y += 2) { const ro = y * W, rc = (y + dy) * W + dx; for (let x = SRCH + (y & 2 ? 1 : 0); x < W - SRCH; x += 2) e += Math.abs(cur[rc + x] - prev[ro + x]); }
+    cost[(dy + SRCH) * (2 * SRCH + 1) + dx + SRCH] = e; if (e < best) { best = e; bx = dx; by = dy; }
+  }
+  const C = (x, y) => cost[(y + SRCH) * (2 * SRCH + 1) + x + SRCH];
+  const sub = (a, b, c) => { const den = a - 2 * b + c; return den > 0 ? Math.max(-0.5, Math.min(0.5, (a - c) / (2 * den))) : 0; };
+  let fx = bx, fy = by;
+  if (Math.abs(bx) < SRCH) fx += sub(C(bx - 1, by), best, C(bx + 1, by));
+  if (Math.abs(by) < SRCH) fy += sub(C(bx, by - 1), best, C(bx, by + 1));
+  if (Math.abs(bx) >= SRCH || Math.abs(by) >= SRCH) { fx = 0; fy = 0; stab.sx = stab.px; stab.sy = stab.py; } // 动得太快（转身、甩镜头）就不追，直接跟上
+  // 相机轨迹（画面坐标 0–1），平滑后的差值就是要抵消的抖动
+  stab.px += fx / W; stab.py += fy / H;
+  const k = 0.07; stab.sx += (stab.px - stab.sx) * k; stab.sy += (stab.py - stab.sy) * k;
+  const lim = (1 - 1 / STAB_M) / 2 * 0.98;
+  let ox = stab.px - stab.sx, oy = stab.py - stab.sy;
+  if (Math.abs(ox) > lim) { ox = Math.sign(ox) * lim; stab.sx = stab.px - ox; }
+  if (Math.abs(oy) > lim) { oy = Math.sign(oy) * lim; stab.sy = stab.py - oy; }
+  stab.ox = ox; stab.oy = oy;
+}
+function viewUV(r) {
+  const c = cropUV(r); if (!stabOn()) return c;
+  const w = c[2] / STAB_M, h = c[3] / STAB_M;
+  return [c[0] + (c[2] - w) / 2 + stab.ox * c[2], c[1] + (c[3] - h) / 2 + stab.oy * c[3], w, h];
+}
 function zoomStops() {
   if (state.facing === 'user') return [1, 2];
   const s = []; if (hw ? hw.ultra : lenses.ultra) s.push(0.5); s.push(1, 2); s.push(lenses.tele || (hw && hw.max / hw.scale >= 4) ? teleX : 3); return s;
@@ -1087,7 +1131,7 @@ function frame(ts) {
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   let drew = false;
-  if (viewCv.width && view && !hqHold && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; drew = true; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
+  if (viewCv.width && view && !hqHold && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; drew = true; stabStep(); const r = srcRect(), uv = viewUV(r); view.draw(video, r.sw, r.sh, state.facing === 'user', uv); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', uv); }
   const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
   if (aiOn && zoomWant == null && !dialOn) sendFrame(ts);
   const zooming = zoomWant != null || dialOn; // 变焦时暂停 AI 计算，让转盘跟手
@@ -1655,7 +1699,7 @@ function buildUI() {
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; $('camInfo').textContent = camInfo && `${video.videoWidth}×${video.videoHeight} · ${camInfo}`; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
   $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; af = { z: 1, px: 0, py: 0 }; afGoal = null; afBase = null; plan = null; fsm = null; fgoal = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
-  for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame'], ['optSound', 'sound']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
+  for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame'], ['optSound', 'sound'], ['optStab', 'stab']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('evBadge').onclick = () => { state.ev = 0; newVideoFrame = true; showEv(); };
   $('optHisto').onchange = (e) => { state.histo = e.target.checked; $('histo').hidden = !state.histo; };
   $('revClose').onclick = () => { if (ed && ed.prev) closeEdit(); $('review').hidden = true; lastVF = performance.now(); if (video.paused) resumeCamera(false); };
