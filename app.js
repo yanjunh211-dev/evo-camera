@@ -63,7 +63,7 @@ Object.assign(I18N.zh, {
   pt_place: '主体位置', pt_size: '主体大小', pt_edge: '完整度', pt_horizon: '地平线', pt_level: '水平', pt_balance: '平衡感', pt_symmetry: '对称', pt_focus: '视觉焦点', tip_symmetry: '找中轴线，让画面左右对称', tip_focus: '画面太杂，靠近或点一下画面指定主体',
   tip_place: '按箭头移动手机，把主体放到框里的位置', tip_size: '调整距离，让主体大小合适', tip_edge: '主体被画面边缘切到了，留出一点空间', tip_horizon: '把地平线放到上或下三分线上', tip_level: '扶正手机，保持水平', tip_balance: '画面一侧太重，往另一边带一点',
   grade: (s) => (s >= 85 ? '很棒' : s >= 70 ? '不错' : s >= 55 ? '一般' : '待调整'),
-  recPrefix: '推荐', recApplied: '已应用推荐参数', goodShot: '画面不错，可以拍 ✓', vHzLow: '地平线放下三分', vHzHigh: '地平线放上三分',
+  vAuto: 'AI 自动', recPrefix: '推荐', recApplied: '已应用推荐参数', goodShot: '画面不错，可以拍 ✓', vHzLow: '地平线放下三分', vHzHigh: '地平线放上三分',
   scoreTitle: '构图评分', scoreNote: '按摄影构图规则实时打分（位置、大小、完整、水平、平衡），点这里收起', sceneBtn: '场景和评分', recBtn: '应用推荐参数',
 });
 Object.assign(I18N.en, {
@@ -72,7 +72,7 @@ Object.assign(I18N.en, {
   pt_place: 'Placement', pt_size: 'Subject size', pt_edge: 'Not cut off', pt_horizon: 'Horizon', pt_level: 'Level', pt_balance: 'Balance', pt_symmetry: 'Symmetry', pt_focus: 'Clear focus', tip_symmetry: 'Find the center line and keep it symmetric', tip_focus: 'Too busy. Move closer or tap to pick a subject',
   tip_place: 'Follow the arrow to put the subject where the frame shows', tip_size: 'Change your distance so the subject is the right size', tip_edge: 'The subject is cut off by the edge. Leave some room', tip_horizon: 'Put the horizon on the upper or lower third', tip_level: 'Hold the phone level', tip_balance: 'One side feels heavy. Shift the other way a bit',
   grade: (s) => (s >= 85 ? 'great' : s >= 70 ? 'good' : s >= 55 ? 'fair' : 'needs work'),
-  recPrefix: 'Try', recApplied: 'Suggested settings applied', goodShot: 'Looks good, take it ✓', vHzLow: 'horizon low', vHzHigh: 'horizon high',
+  vAuto: 'AI auto', recPrefix: 'Try', recApplied: 'Suggested settings applied', goodShot: 'Looks good, take it ✓', vHzLow: 'horizon low', vHzHigh: 'horizon high',
   scoreTitle: 'Composition score', scoreNote: 'Live score from composition rules (placement, size, cut-offs, level, balance). Tap to close', sceneBtn: 'Scene and score', recBtn: 'Apply suggested settings',
 });
 let lang = (() => { try { const v = localStorage.getItem('evo.lang'); if (v) return v; } catch (e) {} return 'en'; })(); // 默认英文
@@ -1336,11 +1336,26 @@ function variantsFor(sub, key, mode, f) {
     // 远景人物：放三分线，脚下留地面；有地平线时人站在下三分附近
     return [V(L('vThird', side[0]), side[0], 0.58, 0.42), V(L('vThird', side[1]), side[1], 0.58, 0.42), V('vCenter', 0.5, 0.55, 0.55)];
   }
+  const isObj = !(sub.kind === 'face' || sub.kind === 'group' || sub.kind === 'person' || k === 'person');
+  if (isObj && !f.noAuto) { const a = autoVariant(sub, f); if (a) return [a, ...variantsFor(sub, key, mode, { ...f, noAuto: 1 })]; }
   if (ANIMALS.has(k)) return [V('vClose', 0.5, 0.5, 0.55, 'max'), V(L('vThird', side[0]), side[0], 0.55, 0.4, 'max'), V(L('vThird', side[1]), side[1], 0.55, 0.4, 'max')];
   if (VEHICLES.has(k)) return [V(L('vThird', side[0]), side[0], 0.6, 0.38, 'w'), V(L('vThird', side[1]), side[1], 0.6, 0.38, 'w'), V('vCenter', 0.5, 0.55, 0.6, 'w')];
   if (sub.h / Math.max(0.01, sub.w) > 2.2) return [V('vCenter', 0.5, 0.5, 0.75)];
   if (FOOD.has(k)) return [V('vCenter', 0.5, 0.5, 0.5, 'max'), V('vClose', 0.5, 0.5, 0.75, 'max'), V(L('vSpace', side[0]), side[0], 0.5, 0.35, 'max')];
   return [V('vCenter', 0.5, 0.5, 0.45, 'max'), V(L('vThird', side[0]), side[0], 1 / 3, 0.3, 'max'), V(L('vThird', side[1]), side[1], 1 / 3, 0.3, 'max')];
+}
+// AI 自动：在三分点、黄金分割点、居中和几种大小里逐个试，选评分最高的（会考虑地平线、画面平衡、主体别被切到、少挪动）
+function autoVariant(sub, f) {
+  const TX = [1 / 3, 0.382, 0.5, 0.618, 2 / 3], TY = [1 / 3, 0.382, 0.45, 0.5, 0.618, 2 / 3], FILL = [0.22, 0.3, 0.4, 0.52];
+  const PTS = [[0.5, 0.5], ...THIRDS, [0.382, 0.382], [0.618, 0.382], [0.382, 0.618], [0.618, 0.618]];
+  let best = null, bs = -1e9;
+  for (const tx of TX) for (const ty of TY) for (const fill of FILL) {
+    const v = V('vAuto', tx, ty, fill, 'max'), fr = frameU(v, sub, f); if (!fr) continue;
+    const r = scoreU(fr, sub, f, null, PTS).total - 10 * Math.abs(Math.log(fr.s)) - 20 * Math.abs(fill - 0.36) + (tx === 0.5 ? 1.5 : 0);
+    if (r > bs) { bs = r; best = v; }
+  }
+  if (best) best.desc = best.tx < 0.45 ? (best.ty < 0.45 ? 'vLeftTop' : best.ty > 0.55 ? 'vLeftBottom' : 'vThirdL') : best.tx > 0.55 ? (best.ty < 0.45 ? 'vRightTop' : best.ty > 0.55 ? 'vRightBottom' : 'vThirdR') : 'vCenter';
+  return best;
 }
 // 某个摆放方式对应的取景框（用户坐标，s 是框相对当前画面的大小）
 function frameU(v, sub, f) {
@@ -1377,6 +1392,7 @@ function scoreU(fr, sub, f, v, pts) {
 }
 // 候选方案按评分排序（原有顺序也有分量：第一个通常是这类主体最稳妥的构图）
 function rankVariants(list, sub, f) {
+  if (list[0] && list[0].name === 'vAuto') return [list[0], ...rankVariants(list.slice(1), sub, f).slice(0, 3)]; // AI 自动永远排第一
   return list.map((v, i) => { const fr = frameU(v, sub, f); return { v, r: fr ? scoreU(fr, sub, f, v, [[v.tx, v.ty]]).total - 5 * i - 12 * Math.abs(Math.log(fr.s)) : -1e9 }; })
     .filter((o) => o.r > -1e8).sort((a, b) => b.r - a.r).slice(0, 4).map((o) => o.v);
 }
@@ -1579,7 +1595,7 @@ function drawOverlay(ts) {
       hint = t('alignMove', parts);
     } else if (!sizeOk) hint = f.s < 1 ? t('closer2') : t('backoff');
     else hint = t('straighten', Math.abs(tilt).toFixed(1));
-    setText('altName', (subject ? labelName(plan.label) + ' · ' : '') + t(v.name));
+    setText('altName', (subject ? labelName(plan.label) + ' · ' : '') + t(v.name) + (v.desc ? ' · ' + t(v.desc) : ''));
     setText('altCount', plan.variants.length > 1 ? `${plan.idx + 1}/${plan.variants.length}` : '');
   }
   // 顶部：场景 + 实时评分、换构图、参数推荐
