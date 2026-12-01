@@ -152,7 +152,7 @@ void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
 uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
-uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain, omul, oadd; uniform float splitA;
+uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform vec3 qi[9], qo[9]; uniform float qon; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
@@ -231,24 +231,44 @@ void main(){
     c += n * amt + (vec3(hash(g + 3.1), hash(g + 5.7), hash(g + 9.3)) - 0.5) * amt * 0.25;
   }
   c = mix(o, c, strength);
-  gl_FragColor = vec4(clamp(clamp(c, 0.0, 1.0) * omul + oadd, 0.0, 1.0), 1.0);
+  c = clamp(c, 0.0, 1.0);
+  if (qon > 0.5) { // 成片按取景的明暗分布逐段映射（每个颜色通道一条曲线）
+    vec3 y = c;
+    for (int i = 0; i < 8; i++) { vec3 t = clamp((c - qi[i]) / max(qi[i+1] - qi[i], vec3(1e-4)), 0.0, 1.0); y = mix(y, mix(qo[i], qo[i+1], t), step(qi[i], c) * (1.0 - step(qi[i+1], c))); }
+    c = y;
+  }
+  gl_FragColor = vec4(c, 1.0);
 }`;
 
 // 拍照时临时切到高分辨率，系统的自动曝光/白平衡会和取景时略有不同：
 // 拍照前后各取一小块画面算平均色，按比例校回来，保证拍出来和取景看到的一样
 // 成片对齐取景：拍照前先把取景画面按同样设置渲染一张小图量出颜色/对比，
 // 高清成片渲染后再量一次，用每个通道的"平均+反差"把成片映射回取景的样子（iPhone 高清帧自带的偏暖、加对比都被抵消）
-const OUT_ID = { a: [1, 1, 1], b: [0, 0, 0] };
+const QS = [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98];
 let outMap = null, statGL = null;
-const statCv2 = document.createElement('canvas'); statCv2.width = 48; statCv2.height = 36;
+const statCv2 = document.createElement('canvas'); statCv2.width = 96; statCv2.height = 72;
 const statCtx = statCv2.getContext('2d', { willReadFrequently: true });
-function statsOf(cv) {
+function statsOf(cv) { // 每个通道的明暗分位点
   try {
-    statCtx.drawImage(cv, 0, 0, 48, 36);
-    const d = statCtx.getImageData(0, 0, 48, 36).data, n = d.length / 4, m = [0, 0, 0], q = [0, 0, 0];
-    for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) { const v = d[i + k] / 255; m[k] += v; q[k] += v * v; }
-    return { m: m.map((v) => v / n), sd: q.map((v, k) => Math.sqrt(Math.max(1e-5, v / n - (m[k] / n) ** 2))) };
+    statCtx.drawImage(cv, 0, 0, 96, 72);
+    const d = statCtx.getImageData(0, 0, 96, 72).data, ch = [[], [], []];
+    for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) ch[k].push(d[i + k] / 255);
+    return ch.map((a) => { a.sort((x, y) => x - y); return QS.map((q) => a[Math.floor(q * (a.length - 1))]); });
   } catch (e) { return null; }
+}
+function makeOutMap(pre, post) { // 成片分位点 → 取景分位点，两端补 0 和 1，保证单调且改动不过大
+  const qi = new Float32Array(27), qo = new Float32Array(27);
+  for (let k = 0; k < 3; k++) {
+    let li = 0, lo = 0;
+    for (let n = 0; n < 9; n++) {
+      let a = n === 0 ? 0 : n === 8 ? 1 : post[k][n - 1], b = n === 0 ? 0 : n === 8 ? 1 : pre[k][n - 1];
+      if (n > 0) { a = Math.max(a, li + 0.004); b = Math.max(b, lo); }
+      if (n > 0 && n < 8) b = clampN(b, a - 0.22, a + 0.22);
+      if (n === 8) { a = Math.max(a, 1); b = 1; }
+      qi[n * 3 + k] = a; qo[n * 3 + k] = b; li = a; lo = b;
+    }
+  }
+  return { qi, qo };
 }
 let drawGain = null, drawLook = null; // 拍高清帧时让成片按取景器颜色出图（用户以取景器为准）
 // 取景校色：iPhone 拍高清帧时系统处理出来的颜色（更暖、更浓）和取景画面不同，用户要以成片为准。
@@ -287,7 +307,8 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'omul', 'oadd']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'qon']) u[n] = gl.getUniformLocation(prog, n);
+  u.qi = gl.getUniformLocation(prog, 'qi'); u.qo = gl.getUniformLocation(prog, 'qo');
   return {
     canvas, draw(src, w, h, mirror, crop, params, strength, base) {
       const P = params || state.params, S = P.split || NO_SPLIT;
@@ -302,8 +323,8 @@ function makeGL(canvas, preserve) {
       const L = drawLook || (live ? previewLook : [1, 1]); gl.uniform2f(u.plook, L[0], L[1]);
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
-      const M = outMap || OUT_ID; gl.uniform3f(u.omul, M.a[0], M.a[1], M.a[2]); gl.uniform3f(u.oadd, M.b[0], M.b[1], M.b[2]);
-      gl.uniform1f(u.seed, outMap ? 3.7 : (performance.now() % 1000) / 100);
+      gl.uniform1f(u.qon, outMap ? 1 : 0); if (outMap) { gl.uniform3fv(u.qi, outMap.qi); gl.uniform3fv(u.qo, outMap.qo); }
+      gl.uniform1f(u.seed, capturing ? 3.7 : (performance.now() % 1000) / 100);
       gl.uniform2f(u.res, w, h); gl.uniform1f(u.mirror, mirror ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
@@ -1066,7 +1087,7 @@ function frame(ts) {
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   let drew = false;
-  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; drew = true; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
+  if (viewCv.width && view && !hqHold && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; drew = true; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
   const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
   if (aiOn && zoomWant == null && !dialOn) sendFrame(ts);
   const zooming = zoomWant != null || dialOn; // 变焦时暂停 AI 计算，让转盘跟手
@@ -1261,7 +1282,7 @@ function drawOverlay(ts) {
 let captureGL = null, lastShots = null, reviewIdx = 1;
 const gallery = []; let galIdx = -1; // 本次拍摄的照片和视频（只在内存里，刷新后清空）
 const nextVideoFrame = () => new Promise((r) => (hasRVFC ? video.requestVideoFrameCallback(() => r()) : setTimeout(r, 40)));
-let capturing = false;
+let capturing = false, hqHold = false; // hqHold：拍高清帧期间取景器定格，不显示 iPhone 换分辨率时颜色跳变的画面
 async function grabHQ() {
   // 临时把相机切到最高分辨率，等新尺寸的画面到了再拍；失败就用当前画面
   const track = stream && stream.getVideoTracks()[0]; if (!track || !state.hq) return false;
@@ -1312,10 +1333,11 @@ async function capture() {
     if (!statGL) { const c = document.createElement('canvas'); c.width = 96; c.height = 72; statGL = makeGL(c, true); }
     statGL.draw(video, 96, 72, state.facing === 'user', cropUV(srcRect())); pre = statsOf(statGL.canvas);
   } catch (e) {}
+  hqHold = true;
   const changed = await grabHQ();
   drawGain = null; drawLook = null; // 成片走和取景完全一样的渲染，再按量出来的差别对齐
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
-  try { captureFrame(shotSub0, shotTarget0, changed ? pre : null); } finally { drawGain = null; drawLook = null; capturing = false; restorePreview(changed); }
+  try { captureFrame(shotSub0, shotTarget0, changed ? pre : null); } finally { drawGain = null; drawLook = null; capturing = false; restorePreview(changed).finally(() => { hqHold = false; }); }
 }
 function captureFrame(shotSub0, shotTarget0, pre) {
   const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
@@ -1323,10 +1345,8 @@ function captureFrame(shotSub0, shotTarget0, pre) {
   if (!captureGL || captureGL.canvas.width !== vw || captureGL.canvas.height !== vh) captureGL = makeGL(cv, true);
   captureGL.draw(video, vw, vh, state.facing === 'user', cropUV(r));
   const post = pre && statsOf(captureGL.canvas);
-  if (post) { // 每个通道：成片 = a × 成片 + b，让平均和反差都等于取景
-    const a = [0, 1, 2].map((k) => clampN(pre.sd[k] / post.sd[k], 0.7, 1.4));
-    const b = [0, 1, 2].map((k) => clampN(pre.m[k] - a[k] * post.m[k], -0.2, 0.2));
-    outMap = { a, b }; try { captureGL.draw(video, vw, vh, state.facing === 'user', cropUV(r)); } finally { outMap = null; }
+  if (post) { // 每个通道按明暗分位点映射，让成片的颜色、亮度、对比、暗部都和取景一样
+    outMap = makeOutMap(pre, post); try { captureGL.draw(video, vw, vh, state.facing === 'user', cropUV(r)); } finally { outMap = null; }
   }
   const full = captureGL.canvas;
   const shotSub = shotSub0, shotTarget = shotTarget0;
