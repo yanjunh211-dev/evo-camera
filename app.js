@@ -141,7 +141,7 @@ const state = {
   mode: 'off',
   autoShoot: false,
   facing: 'environment',
-  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, wb: 0, sound: true, histo: false, stab: true,
+  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, wb: 0, sound: true, histo: false, stab: false,
   strength: 1, dateStamp: false, border: false, hq: true,
   cap: 'photo',
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
