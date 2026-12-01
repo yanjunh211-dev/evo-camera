@@ -1674,7 +1674,9 @@ function buildUI() {
   $('fileImport').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importPhoto(f); };
   document.querySelectorAll('#capSeg button').forEach((b) => b.onclick = () => {
     if (rec) return; state.cap = b.dataset.cap;
-    $('shutter').classList.toggle('vid', state.cap === 'video'); // 旧版的 .modesrow 已删掉，之前这里报错导致切不到录像
+    $('shutter').classList.toggle('vid', state.cap === 'video');
+    document.body.classList.toggle('vidmode', state.cap === 'video'); // 录像不要 AI 构图：隐藏构图和自动拍按钮
+    if (state.cap === 'video' && !$('toolPanel').hidden) openTool(''); // 旧版的 .modesrow 已删掉，之前这里报错导致切不到录像
     document.querySelectorAll('#capSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   PRESETS.forEach((pr, i) => {
