@@ -514,13 +514,55 @@ function layout() {
     const d = c === viewCv ? Math.max(1, Math.min(2, window.devicePixelRatio || 1, vw / box.w)) : dpr;
     c.width = Math.round(box.w * d); c.height = Math.round(box.h * d);
   }
+  placeHud();
 }
-addEventListener('resize', () => setTimeout(layout, 100));
+addEventListener('resize', () => { requestAnimationFrame(() => { applyOri(); layout(); }); setTimeout(layout, 300); });
+
+// ---------- 横拿手机 ----------
+// 用重力判断手机朝向：ori = 0 竖拿，90 = 向左横（左边朝下），-90 = 向右横。
+// 页面本身保持竖屏（和系统相机一样），只把按钮、提示转过来，拍出的照片自动转成横向
+let ori = 0, oriCand = 0, oriSince = 0, gSign = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? -1 : 1, gVotes = 0;
+const pageLandscape = () => innerWidth > innerHeight;
+function placeHud() {
+  const h = $('hud'); if (!box) return;
+  const r = pageLandscape() ? 0 : ori;
+  Object.assign(h.style, { left: box.x + box.w / 2 + 'px', top: box.y + box.h / 2 + 'px', width: (r ? box.h : box.w) + 'px', height: (r ? box.w : box.h) + 'px' });
+}
+function applyOri() {
+  const r = pageLandscape() ? 0 : ori; // Safari 自己转了屏，就不用再转按钮
+  document.documentElement.style.setProperty('--rot', r + 'deg');
+  placeHud();
+}
+function trackOri(g) {
+  // 开头几次读数里竖拿手机时 y 轴的符号，用来校准不同浏览器的重力方向
+  if (gVotes < 15 && Math.abs(g.y) > 8 && Math.abs(g.x) < 2.5) { gVotes++; if (gVotes === 15) gSign = Math.sign(g.y); }
+  if (Math.abs(g.z) > 8) return; // 平放时保持原来的朝向
+  const a = Math.atan2(g.x * gSign, g.y * gSign) * 180 / Math.PI;
+  let c = oriCand;
+  if (Math.abs(a) < 35) c = 0; else if (Math.abs(a - 90) < 35) c = 90; else if (Math.abs(a + 90) < 35) c = -90;
+  const now = performance.now();
+  if (c !== oriCand) { oriCand = c; oriSince = now; }
+  if (c !== ori && now - oriSince > 250) { ori = c; applyOri(); if (plan) { plan = null; fgoal = null; } }
+}
+// 屏幕坐标 ↔ 用户看到的方向（横拿时用户的"上"是屏幕的一侧）
+const userOri = () => (pageLandscape() ? 0 : ori);
+function toUser(x, y) { const o = userOri(); return o === 90 ? [y, 1 - x] : o === -90 ? [1 - y, x] : [x, y]; }
+function toScreen(x, y) { const o = userOri(); return o === 90 ? [1 - y, x] : o === -90 ? [y, 1 - x] : [x, y]; }
+// 照片按拍摄时的朝向转正
+function rotCanvas(cv, o) {
+  if (!o) return cv;
+  const out = document.createElement('canvas'); out.width = cv.height; out.height = cv.width;
+  const x = out.getContext('2d');
+  if (o === 90) { x.translate(0, cv.width); x.rotate(-Math.PI / 2); } else { x.translate(cv.height, 0); x.rotate(Math.PI / 2); }
+  x.drawImage(cv, 0, 0); cv.width = 0; cv.height = 0;
+  return out;
+}
 
 // ---------- 水平仪 ----------
 let tilt = null; // 偏离水平的角度（度），null 表示不可用
 function onMotion(e) {
   const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  trackOri(g);
   if (Math.abs(g.z) > 8.6) { tilt = null; return; } // 手机平放时水平仪没有意义
   const a = Math.atan2(g.x, g.y) * 180 / Math.PI;
   let dev = a - Math.round(a / 90) * 90;
@@ -827,7 +869,13 @@ let lastOverlay = 0;
 let plan = null, planLostAt = 0, fsm = null, fgoal = null, lastDraw = 0; // fgoal：目标取景框；fsm：画在屏幕上的框（缓慢追向目标）
 let hintShown = '', hintCand = '', hintSince = 0, okLatched = false;
 const V = (name, tx, ty, fill, dim) => ({ name, tx, ty, fill, dim: dim || 'h' });
-function buildVariants(sub, mode) {
+function buildVariants(sub0, mode) {
+  // 横拿时先换到用户视角下排构图，再换回屏幕坐标
+  if (!userOri()) return buildVariantsU(sub0, mode);
+  const [cx, cy] = toUser(sub0.cx, sub0.cy);
+  return buildVariantsU({ ...sub0, cx, cy, w: sub0.h, h: sub0.w }, mode).map((v) => { const [tx, ty] = toScreen(v.tx, v.ty); return { ...v, tx, ty, dim: v.dim === 'w' ? 'h' : v.dim === 'h' ? 'w' : v.dim }; });
+}
+function buildVariantsU(sub, mode) {
   if (mode === 'center') return [V('vCenter', 0.5, 0.5, 0)];
   if (mode === 'thirds') {
     const all = [V('vLeftTop', 1 / 3, 1 / 3, 0), V('vRightTop', 2 / 3, 1 / 3, 0), V('vLeftBottom', 1 / 3, 2 / 3, 0), V('vRightBottom', 2 / 3, 2 / 3, 0)];
@@ -853,11 +901,11 @@ function updatePlan(ts) {
   if (!subject) { if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; resetFrame(true); } target = null; return; }
   planLostAt = ts;
   // 方案一旦生成就保持住：只要还是同一个主体（位置连续），类别标签变了也不重做
-  const same = plan && plan.mode === state.mode && near(plan.at, subject) < 0.3;
+  const same = plan && plan.mode === state.mode && plan.ori === userOri() && near(plan.at, subject) < 0.3;
   if (!same) {
     // 换方案时屏幕上的框从当前位置滑过去，不瞬间跳；只有第一次出现才播扫描动画
     const fresh = !plan || !fsm;
-    plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), idx: 0, born: fresh ? ts : ts - 1000, at: subject }; fgoal = null;
+    plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), ori: userOri(), idx: 0, born: fresh ? ts : ts - 1000, at: subject }; fgoal = null;
   }
   plan.at = { cx: subject.cx, cy: subject.cy };
   const v = plan.variants[plan.idx], f = frameFor(subject, v);
@@ -897,13 +945,16 @@ function drawOverlay(ts) {
   // 水平仪
   const lv = state.level && tilt != null; const levelOk = !lv || Math.abs(tilt) < 1.2;
   if (lv) {
-    const L = Math.min(W, H) * 0.32, cx = W / 2, cy = H / 2, r = tilt * Math.PI / 180 * (state.flipLevel ? -1 : 1);
+    const L = Math.min(W, H) * 0.32, r = tilt * Math.PI / 180 * (state.flipLevel ? -1 : 1);
+    octx.save(); octx.translate(W / 2, H / 2); octx.rotate(userOri() * Math.PI / 180); // 横拿时水平仪跟着转
+    const cx = 0, cy = 0;
     octx.lineWidth = 2 * dpr; octx.strokeStyle = levelOk ? COL.ok : 'rgba(255,255,255,0.9)';
     octx.beginPath(); octx.moveTo(cx - L, cy); octx.lineTo(cx - L * 0.35, cy); octx.moveTo(cx + L * 0.35, cy); octx.lineTo(cx + L, cy); octx.stroke();
     if (!levelOk) {
       octx.strokeStyle = COL.accent; octx.beginPath();
       octx.moveTo(cx - Math.cos(r) * L * 0.3, cy - Math.sin(r) * L * 0.3); octx.lineTo(cx + Math.cos(r) * L * 0.3, cy + Math.sin(r) * L * 0.3); octx.stroke();
     }
+    octx.restore();
   }
   let hint = '', ok = false;
   const aiOn = state.mode !== 'off' && state.cap !== 'video';
@@ -947,8 +998,9 @@ function drawOverlay(ts) {
     else if (!posOk) {
       // 框在右边 → 手机往右移，框就会回到中间
       const parts = [];
-      if (Math.abs(dx) > 0.025) parts.push(t(dx > 0 ? 'right' : 'left'));
-      if (Math.abs(dy) > 0.025) parts.push(t(dy > 0 ? 'down' : 'up'));
+      const [ux, uy] = toUser(0.5 + dx, 0.5 + dy).map((v) => v - 0.5); // 按用户看到的方向说
+      if (Math.abs(ux) > 0.025) parts.push(t(ux > 0 ? 'right' : 'left'));
+      if (Math.abs(uy) > 0.025) parts.push(t(uy > 0 ? 'down' : 'up'));
       hint = t('alignMove', parts);
     } else if (!sizeOk) hint = f.s < 1 ? t('closer2') : t('backoff');
     else hint = t('straighten', Math.abs(tilt).toFixed(1));
@@ -1022,7 +1074,8 @@ function captureFrame(shotSub0, shotTarget0) {
   const orig = document.createElement('canvas'); orig.width = vw; orig.height = vh; orig.getContext('2d').drawImage(full, 0, 0);
   let ai = null, note = '';
   if (state.crop) ({ canvas: ai, note } = aiCrop(orig, shotSub, shotTarget, shotTilt, shotTarget && shotTarget.s));
-  const o2 = finishPhoto(orig), a2 = ai ? finishPhoto(ai) : null;
+  const so = userOri();
+  const o2 = finishPhoto(rotCanvas(orig, so)), a2 = ai ? finishPhoto(rotCanvas(ai, so)) : null;
   Promise.all([toBlob(o2), a2 ? toBlob(a2) : null]).then(([o, a]) => {
     for (const c of [orig, ai, o2, a2]) if (c) { c.width = 0; c.height = 0; } // 及时释放大画布，iOS 对画布内存很紧
     addToGallery({ type: 'photo', orig: o, ai: a, note });

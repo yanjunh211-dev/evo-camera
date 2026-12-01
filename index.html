@@ -166,6 +166,31 @@
   .finder i:nth-of-type(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; border-radius: 0 0 6px 0; }
   .finder b { position: absolute; left: 33.3%; top: 33.3%; width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: var(--accent); }
   .finder s { position: absolute; inset: 0; background: linear-gradient(var(--line), var(--line)) 33.3% 0/1px 100% no-repeat, linear-gradient(var(--line), var(--line)) 66.6% 0/1px 100% no-repeat, linear-gradient(var(--line), var(--line)) 0 33.3%/100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 66.6%/100% 1px no-repeat; }
+  /* 横拿手机（竖屏锁定时）：按钮原地转、提示层整层转，和系统相机一样 */
+  :root { --rot: 0deg; --ease: cubic-bezier(.32,.72,.2,1); }
+  #hud { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%) rotate(var(--rot)); transition: transform .4s var(--ease), width .4s var(--ease), height .4s var(--ease); pointer-events: none; }
+  #planbar, #engine { pointer-events: auto; }
+  .iconbtn, .pillbtn, #thumb, #lenses button, .filters .sw { transform: rotate(var(--rot)); transition: transform .4s var(--ease); }
+  #lenses button { transition: transform .4s var(--ease), background .2s; }
+  /* Safari 自己转成横屏（没开竖排方向锁定）时的横向布局：左边工具栏，中间取景，右边快门 */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #app { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto 1fr; padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+    .top { grid-column: 1; grid-row: 1 / 3; flex-direction: column; padding: 10px 8px; min-height: 0; }
+    .top .spacer { flex: 1; }
+    .modesrow { grid-column: 2; grid-row: 1; padding: 6px 8px 4px; }
+    #stage { grid-column: 2; grid-row: 2; }
+    .bottom { grid-column: 3; grid-row: 1 / 3; display: grid; grid-template-columns: auto auto; grid-template-rows: auto 1fr; padding: 8px 6px; min-height: 0; }
+    .bottom .filters { grid-column: 1; grid-row: 1 / 3; min-height: 0; }
+    .capmode { grid-column: 2; grid-row: 1; padding: 4px 0; }
+    .controls { grid-column: 2; grid-row: 2; display: flex; flex-direction: column-reverse; justify-content: space-between; align-items: center; padding: 6px 4px; gap: 10px; min-height: 0; }
+    .controls .r { flex-direction: column; }
+    .filters { flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 4px 6px; gap: 8px; }
+    .filters .sw { width: 42px; height: 42px; }
+    .filters button { font-size: 10px; gap: 3px; }
+    #hint { font-size: 13px; padding: 5px 12px; top: 8px; }
+    #planbar { top: 44px; }
+    #lenses { bottom: 12px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -202,18 +227,21 @@
   <div id="stage">
     <canvas id="view"></canvas>
     <canvas id="overlay"></canvas>
-    <div id="hint"></div>
-    <div id="engine"></div>
-    <div id="score"></div>
-    <div id="planbar" hidden>
-      <button id="btnAlt" data-i18n-label="altBtn"><span class="ic">↻</span><span id="altName"></span><span id="altCount"></span></button>
-      <button id="btnFit" hidden><span class="ic">⤢</span><span data-i18n="fit"></span></button>
+    <!-- 提示层：手机横过来时整层平滑转 90°，文字始终是正的 -->
+    <div id="hud">
+      <div id="hint"></div>
+      <div id="engine"></div>
+      <div id="score"></div>
+      <div id="planbar" hidden>
+        <button id="btnAlt" data-i18n-label="altBtn"><span class="ic">↻</span><span id="altName"></span><span id="altCount"></span></button>
+        <button id="btnFit" hidden><span class="ic">⤢</span><span data-i18n="fit"></span></button>
+      </div>
+      <div id="countdown" hidden></div>
+      <div id="toast" hidden></div>
+      <div id="recTime" hidden></div>
     </div>
     <canvas id="dial" hidden></canvas>
     <div id="lenses" role="group" data-i18n-label="zoom"></div>
-    <div id="countdown" hidden></div>
-    <div id="toast" hidden></div>
-    <div id="recTime" hidden></div>
     <div id="flash"></div>
   </div>
 
