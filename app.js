@@ -705,7 +705,7 @@ function chooseTarget(sub, mode) {
 let subject = null, target = null, lastDet = 0, alignedSince = 0, lastShot = 0, aligned = false;
 function smooth(prev, next) {
   if (!next) return null; if (!prev || prev.label !== next.label || near(prev, next) > 0.25) return next;
-  const k = 0.3, o = { ...next };
+  const k = 0.2, o = { ...next };
   for (const key of ['cx', 'cy', 'w', 'h']) { const d = next[key] - prev[key]; o[key] = Math.abs(d) < 0.006 ? prev[key] : prev[key] + d * k; }
   o.box = { x: o.cx - o.w / 2, y: o.cy - o.h / 2, w: o.w, h: o.h };
   return o;
@@ -724,17 +724,18 @@ function frame(ts) {
   if (aiOn) sendFrame(ts);
   if (aiOn && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
-    if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 4) subject = null;
+    if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 8) subject = null;
     updatePlan(ts);
   }
-  if (!aiOn) { subject = null; target = null; lock = null; plan = null; }
+  if (!aiOn) { subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; }
   drawOverlay(ts);
 }
 
 // ---------- AI 构图：建议取景框 ----------
 // 思路：AI 根据主体给出几种推荐取景（特写 / 半身 / 三分…），把推荐取景画成一个跟着主体走的框，
 // 用户移动手机让这个框和屏幕边缘重合即可。坐标都是相对取景画面的 0~1。
-let plan = null, planLostAt = 0, fsm = null; // fsm：平滑后的取景框
+let plan = null, planLostAt = 0, fsm = null, fgoal = null, lastDraw = 0; // fgoal：目标取景框；fsm：画在屏幕上的框（缓慢追向目标）
+let hintShown = '', hintCand = '', hintSince = 0, okLatched = false;
 const V = (name, tx, ty, fill, dim) => ({ name, tx, ty, fill, dim: dim || 'h' });
 function buildVariants(sub, mode) {
   if (mode === 'center') return [V('vCenter', 0.5, 0.5, 0)];
@@ -759,16 +760,24 @@ function frameFor(sub, v) {
   return { cx: sub.cx - (v.tx - 0.5) * s, cy: sub.cy - (v.ty - 0.5) * s, s };
 }
 function updatePlan(ts) {
-  if (!subject) { if (plan && ts - planLostAt > 1500) { plan = null; fsm = null; } target = null; return; }
+  if (!subject) { if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; } target = null; return; }
   planLostAt = ts;
-  const same = plan && plan.mode === state.mode && (plan.label === subject.label || near(plan.at, subject) < 0.2);
-  if (!same) { plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), idx: 0, born: ts, at: subject }; fsm = null; }
+  // 方案一旦生成就保持住：只要还是同一个主体（位置连续），类别标签变了也不重做
+  const same = plan && plan.mode === state.mode && near(plan.at, subject) < 0.3;
+  if (!same) { plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), idx: 0, born: ts, at: subject }; fsm = null; fgoal = null; }
   plan.at = { cx: subject.cx, cy: subject.cy };
   const v = plan.variants[plan.idx], f = frameFor(subject, v);
-  fsm = !fsm ? f : { cx: fsm.cx + (f.cx - fsm.cx) * 0.3, cy: fsm.cy + (f.cy - fsm.cy) * 0.3, s: fsm.s + (f.s - fsm.s) * 0.3 };
-  target = { x: v.tx, y: v.ty, rule: v.name, s: fsm.s };
+  // 目标框：小幅变化直接忽略（死区），大小变化更迟钝
+  if (!fgoal) fgoal = f;
+  else {
+    if (Math.abs(f.cx - fgoal.cx) > 0.012) fgoal.cx += (f.cx - fgoal.cx) * 0.5;
+    if (Math.abs(f.cy - fgoal.cy) > 0.012) fgoal.cy += (f.cy - fgoal.cy) * 0.5;
+    if (Math.abs(f.s - fgoal.s) / fgoal.s > 0.06) fgoal.s += (f.s - fgoal.s) * 0.35;
+  }
+  if (!fsm) fsm = { ...fgoal };
+  target = { x: v.tx, y: v.ty, rule: v.name, s: fgoal.s };
 }
-function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; fsm = null; if (navigator.vibrate) navigator.vibrate(8); }
+function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; fgoal = null; if (navigator.vibrate) navigator.vibrate(8); }
 function fitFrame() { if (fsm && fsm.s < 0.95) animateZoom(state.zoom / fsm.s); }
 
 function roundRect(x, y, w, h, r, keep) { if (!keep) octx.beginPath(); octx.moveTo(x + r, y); octx.arcTo(x + w, y, x + w, y + h, r); octx.arcTo(x + w, y + h, x, y + h, r); octx.arcTo(x, y + h, x, y, r); octx.arcTo(x, y, x + w, y, r); octx.closePath(); }
@@ -795,13 +804,17 @@ function drawOverlay(ts) {
   let hint = '', ok = false;
   const aiOn = state.mode !== 'off' && state.cap !== 'video';
   if (!aiOn) hint = rec ? '' : lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
-  else if (!subject || !plan || !fsm) hint = aiOk ? t('noSubject') : t('searching');
+  else if (!plan || !fsm) hint = aiOk ? t('noSubject') : t('searching');
   else {
+    // 屏幕上的框按时间平滑追向目标框（约 0.35 秒），看起来是滑过去而不是跳过去
+    const dt = Math.min(0.1, (ts - lastDraw) / 1000), a = 1 - Math.exp(-dt / 0.35);
+    if (fgoal) { fsm.cx += (fgoal.cx - fsm.cx) * a; fsm.cy += (fgoal.cy - fsm.cy) * a; fsm.s += (fgoal.s - fsm.s) * a; }
     const f = fsm, v = plan.variants[plan.idx];
     const fx = (f.cx - f.s / 2) * W, fy = (f.cy - f.s / 2) * H, fw = f.s * W, fh = f.s * H;
     const dx = f.cx - 0.5, dy = f.cy - 0.5, d = Math.hypot(dx, dy);
-    const sizeOk = !v.fill || Math.abs(f.s - 1) < 0.1, posOk = d < 0.035;
-    ok = posOk && sizeOk && levelOk;
+    // 进入"对齐"要求严一些，退出宽一些，避免在边界上来回闪
+    const posOk = d < (okLatched ? 0.06 : 0.035), sizeOk = !v.fill || Math.abs(f.s - 1) < (okLatched ? 0.15 : 0.1);
+    ok = posOk && sizeOk && levelOk; okLatched = ok;
     const col = ok ? COL.ok : '#ffffff';
     const scanning = ts - plan.born < 700;
     // 框外压暗，突出推荐取景
@@ -835,13 +848,17 @@ function drawOverlay(ts) {
       hint = t('alignMove', parts);
     } else if (!sizeOk) hint = f.s < 1 ? t('closer2') : t('backoff');
     else hint = t('straighten', Math.abs(tilt).toFixed(1));
-    $('altName').textContent = `${labelName(subject.label)} · ${t(v.name)}`;
+    $('altName').textContent = `${labelName(plan.label)} · ${t(v.name)}`;
     $('altCount').textContent = plan.variants.length > 1 ? `${plan.idx + 1}/${plan.variants.length}` : '';
   }
   $('planbar').hidden = !(aiOn && plan && fsm);
   $('btnFit').hidden = !(fsm && plan && plan.variants[plan.idx].fill && fsm.s < 0.9);
   $('score').textContent = '';
-  const h = $('hint'); h.textContent = hint; h.hidden = !hint; h.classList.toggle('ok', ok);
+  lastDraw = ts;
+  // 提示文字至少稳定 0.5 秒才换，"构图到位"立即显示
+  if (hint !== hintCand) { hintCand = hint; hintSince = ts; }
+  if (hint !== hintShown && (ok || !hintShown || ts - hintSince > 500)) hintShown = hint;
+  const h = $('hint'); h.textContent = hintShown; h.hidden = !hintShown; h.classList.toggle('ok', ok && hintShown === hint);
   if (ok !== aligned) { aligned = ok; alignedSince = ts; if (ok && navigator.vibrate) navigator.vibrate(15); }
   $('shutter').classList.toggle('ready', ok);
   // 自动拍
@@ -1055,7 +1072,7 @@ function buildUI() {
   $('optDate').onchange = (e) => { state.dateStamp = e.target.checked; };
   $('optBorder').onchange = (e) => { state.border = e.target.checked; };
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
-    state.mode = b.dataset.mode; plan = null; fsm = null; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    state.mode = b.dataset.mode; plan = null; fsm = null; fgoal = null; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   $('shutter').onclick = () => (state.cap === 'video' ? toggleRecord() : shoot());
   $('btnFlash').onclick = () => {
