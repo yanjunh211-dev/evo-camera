@@ -9,7 +9,7 @@ const I18N = {
     brand: '相机', intro: '实时识别画面主体，告诉你镜头往哪边移，构图到位就变绿。拍完还会自动扶正、裁剪出一张 AI 构图版。',
     open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 自动', modeThirds: '三分法', modeCenter: '居中', modeOff: '关',
     flip: '切换前后摄像头', filtersLabel: '滤镜', lastPhoto: '查看上一张', shoot: '拍照', autoShoot: '构图到位自动拍', adjust: '参数调节', done: '完成',
-    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
+    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
@@ -34,7 +34,7 @@ const I18N = {
     brand: ' Camera', intro: 'Finds the subject in real time, tells you which way to move, and turns green when the framing is right. After each shot it also saves a straightened, AI-cropped version.',
     open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI auto', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off',
     flip: 'Switch camera', filtersLabel: 'Filters', lastPhoto: 'Last photo', shoot: 'Take photo', autoShoot: 'Shoot when framed', adjust: 'Adjust', done: 'Done',
-    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
+    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
@@ -127,7 +127,7 @@ const state = {
   mode: 'auto',
   autoShoot: false,
   facing: 'environment',
-  grid: true, level: true, crop: true, flipLevel: false,
+  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true,
   strength: 1, dateStamp: false, border: false, hq: true,
   cap: 'photo',
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
@@ -264,12 +264,69 @@ async function openCamera() {
 
 // ---------- 画幅、变焦、闪光灯、定时 ----------
 const RATIOS = { '3:4': 3 / 4, '1:1': 1, '9:16': 9 / 16, '4:3': 4 / 3, full: 0 };
+// AI 自动取景：在硬件变焦之外再做一层数码裁剪（af.z 倍，中心偏移 af.px/af.py，单位是硬件画面的比例），
+// 这样不用移动手机，画面就能直接放大并移到推荐构图的位置
+let af = { z: 1, px: 0, py: 0 }, afGoal = null, afBase = null, reframeUntil = 0, ignoreUpTo = 0, manualZoomAt = 0;
 function srcRect() {
   const vw = video.videoWidth || 3, vh = video.videoHeight || 4; let w = vw, h = vh;
   let r = RATIOS[state.ratio]; if (r && vw > vh) r = 1 / r; // 横拿手机时比例跟着转
   if (r) { if (w / h > r) w = h * r; else h = w / r; }
   w /= state.dzoom; h /= state.dzoom;
-  return { sx: (vw - w) / 2, sy: (vh - h) / 2, sw: w, sh: h, vw, vh };
+  const bw = w, bh = h; w /= af.z; h /= af.z;
+  const sx = Math.max(0, Math.min(vw - w, (vw - w) / 2 + af.px * bw)), sy = Math.max(0, Math.min(vh - h, (vh - h) / 2 + af.py * bh));
+  return { sx, sy, sw: w, sh: h, vw, vh };
+}
+const afIdle = () => af.z < 1.01 && Math.abs(af.px) < 0.002 && Math.abs(af.py) < 0.002 && !afGoal;
+function stepAf(ts) {
+  if (!afGoal) return;
+  const dt = Math.min(0.05, (ts - (stepAf.last || ts)) / 1000), a = 1 - Math.exp(-dt / 0.12); stepAf.last = ts;
+  let done = true;
+  for (const k of ['z', 'px', 'py']) { af[k] += (afGoal[k] - af[k]) * a; if (Math.abs(afGoal[k] - af[k]) > 0.002) done = false; }
+  if (done) { af = { ...afGoal }; afGoal = null; renderLenses(); }
+  newVideoFrame = true;
+}
+// 把旧画面坐标换算到新画面坐标（p' = 0.5 + (p - c) * k），识别结果、锁定、构图框一起换算，避免框乱跳
+function remapAll(c, k) {
+  const P = (o) => { if (!o) return; if (o.cx != null) { o.cx = 0.5 + (o.cx - c.x) * k; o.cy = 0.5 + (o.cy - c.y) * k; } if (o.w != null) { o.w *= k; o.h *= k; } if (o.box) o.box = { x: o.cx - o.w / 2, y: o.cy - o.h / 2, w: o.w, h: o.h }; };
+  P(subject); if (plan) P(plan.at);
+  if (lock) { if (lock.mode === 'track') lock = { mode: 'det', auto: lock.auto, label: lock.label, kind: lock.kind, cx: lock.cx, cy: lock.cy, w: lock.w, h: lock.h, lost: 0 }; P(lock); }
+  if (fgoal) { fgoal.cx = 0.5 + (fgoal.cx - c.x) * k; fgoal.cy = 0.5 + (fgoal.cy - c.y) * k; fgoal.s *= k; }
+  if (fsm) { fsm.cx = 0.5 + (fsm.cx - c.x) * k; fsm.cy = 0.5 + (fsm.cy - c.y) * k; fsm.s *= k; }
+  aiFaces = []; aiObjs = []; salCache = null; salSeen = 0; pending = null; stableN = 0;
+  reframeUntil = performance.now() + 650; ignoreUpTo = Infinity;
+}
+// 按推荐取景框自动放大并移过去：尽量用硬件变焦（更清晰），硬件放大后够不着的偏移再用数码裁剪补上
+function autoFrame() {
+  const f = fgoal || fsm; if (!f || !plan) return false;
+  // 推荐框换算到"硬件画面"坐标
+  const fbx = 0.5 + af.px + (f.cx - 0.5) / af.z, fby = 0.5 + af.py + (f.cy - 0.5) / af.z, sb = f.s / af.z;
+  let Zt = Math.min(1 / sb, MAX_ZOOM / state.zoom);
+  if (Zt < 1.05 && afIdle()) return false; // 已经够大，不用再放大
+  const m = Math.max(Math.abs(fbx - 0.5), Math.abs(fby - 0.5));
+  let zh = hw ? Math.min(Zt, 1 / (2 * m + 1 / Zt)) : 1; // 硬件放大后偏移变大，留出数码裁剪能平移的余量
+  zh = Math.max(minZoom() / state.zoom, Math.min(hw ? hw.max / state.zoom : 1, zh));
+  // 数码裁剪最多 3 倍保住清晰度；偏得太多时宁可多放大一点，也要把主体移到构图位置
+  const dz0 = Zt / zh, dz = Math.max(1, Math.min(3, Math.max(dz0, Math.min(dz0 * 1.3, 1 / Math.max(0.34, 1 - 2 * m * zh)))));
+  const lim = (1 - 1 / dz) / 2;
+  const goal = { z: dz, px: Math.max(-lim, Math.min(lim, (fbx - 0.5) * zh)), py: Math.max(-lim, Math.min(lim, (fby - 0.5) * zh)) };
+  // 旧画面 → 新画面：先回到硬件画面，再按新的硬件倍数和裁剪换算
+  const k = zh * dz / af.z;
+  const c = { x: 0.5 + (0.5 + goal.px / zh - 0.5 - af.px) * af.z, y: 0.5 + (0.5 + goal.py / zh - 0.5 - af.py) * af.z };
+  remapAll(c, k);
+  if (afBase == null) afBase = state.zoom;
+  afGoal = goal;
+  if (hw && Math.abs(zh - 1) > 0.01) liveZoom(state.zoom * zh, true);
+  okLatched = false;
+  if (navigator.vibrate) navigator.vibrate(8);
+  return true;
+}
+// 主体没了 / 用户手动变焦 / 切模式：把自动取景收回来
+function resetFrame(restoreZoom) {
+  if (afBase == null && afIdle()) return;
+  afGoal = { z: 1, px: 0, py: 0 };
+  if (restoreZoom && hw && afBase != null && Math.abs(state.zoom - afBase) > 0.01) liveZoom(afBase, true);
+  afBase = null;
+  aiFaces = []; aiObjs = []; reframeUntil = performance.now() + 650; ignoreUpTo = Infinity;
 }
 const cropUV = (r) => [r.sx / r.vw, r.sy / r.vh, r.sw / r.vw, r.sh / r.vh];
 function zoomStops() {
@@ -289,7 +346,7 @@ function renderLenses() {
   for (const b of el.children) {
     const z = +b.dataset.z, on = z === active;
     if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
-    const txt = on ? fmtZ(state.zoom) + '×' : (z < 1 ? '.5' : String(z));
+    const txt = on ? fmtZ(state.zoom * af.z) + '×' : (z < 1 ? '.5' : String(z));
     if (b.textContent !== txt) b.textContent = txt;
   }
   drawDial();
@@ -305,7 +362,8 @@ function animateZoom(to) {
 // 拖动 / 双指时：手指只更新"想要的倍数"，由一个 rAF 循环平滑追过去，
 // 硬件变焦最多每 90ms 下发一次（每次下发都会让相机管线停顿一下），转盘每帧只画一次
 let zoomWant = null, zoomLoop = 0, lastHwSend = 0, lastZoomTs = 0;
-function liveZoom(z) {
+function liveZoom(z, auto) {
+  if (!auto) { manualZoomAt = performance.now(); if (plan) plan.framed = true; resetFrame(false); }
   zoomWant = Math.max(minZoom(), Math.min(MAX_ZOOM, z));
   if (!zoomLoop) { lastZoomTs = performance.now(); zoomLoop = requestAnimationFrame(zoomTick); }
 }
@@ -388,6 +446,7 @@ function applyHwZoom(z) {
   return run();
 }
 async function setZoom(z) {
+  manualZoomAt = performance.now(); if (plan) plan.framed = true; resetFrame(false);
   z = Math.min(MAX_ZOOM, z);
   if (hw) { state.zoom = Math.max(hw.ultra ? hw.min / 2 : 1, z); await applyHwZoom(state.zoom); renderLenses(); return; }
   const prevLens = state.lens;
@@ -511,7 +570,7 @@ function loadModels() {
       done(m.res ? m.res.faces.concat(m.res.objs || []) : []);
     } else if (m.type === 'result') {
       workerBusy = false;
-      if (m.res) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
+      if (m.res && m.id > ignoreUpTo) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
       detInterval = Math.min(450, Math.max(150, m.ms * 1.5)); // 手机忙时自动放慢识别频率
     } else if (m.type === 'error') workerFailed(m.message);
   };
@@ -746,16 +805,18 @@ if (hasRVFC) video.requestVideoFrameCallback(onVideoFrame);
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
+  stepAf(ts);
+  if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
   const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
   if (aiOn) sendFrame(ts);
-  if (aiOn && ts - lastDet > 60) {
+  if (aiOn && ts - lastDet > 60 && ts > reframeUntil) {
     lastDet = ts; const s = detect(ts);
     if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 8) subject = null;
     updatePlan(ts);
   }
-  if (!aiOn) { subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; }
+  if (!aiOn) { if (plan || afBase != null) resetFrame(state.cap !== 'video'); subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; }
   if (ts - lastOverlay > 15) { lastOverlay = ts; drawOverlay(ts); } // ProMotion 120Hz 下也只画 60 帧
 }
 let lastOverlay = 0;
@@ -789,7 +850,7 @@ function frameFor(sub, v) {
   return { cx: sub.cx - (v.tx - 0.5) * s, cy: sub.cy - (v.ty - 0.5) * s, s };
 }
 function updatePlan(ts) {
-  if (!subject) { if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; } target = null; return; }
+  if (!subject) { if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; resetFrame(true); } target = null; return; }
   planLostAt = ts;
   // 方案一旦生成就保持住：只要还是同一个主体（位置连续），类别标签变了也不重做
   const same = plan && plan.mode === state.mode && near(plan.at, subject) < 0.3;
@@ -809,9 +870,14 @@ function updatePlan(ts) {
   }
   if (!fsm) fsm = { ...fgoal };
   target = { x: v.tx, y: v.ty, rule: v.name, s: fgoal.s };
+  // 识别稳定后自动放大并移到最佳构图位置（每个方案只自动做一次；用户手动变焦后不再抢）
+  if (state.autoFrame && !plan.framed && v.fill && ts - plan.born > 900 && ts - manualZoomAt > 2500 && !capturing
+    && Math.abs(fsm.cx - fgoal.cx) < 0.04 && Math.abs(fsm.cy - fgoal.cy) < 0.04 && Math.abs(fsm.s - fgoal.s) / fgoal.s < 0.1) {
+    plan.framed = true; autoFrame();
+  }
 }
-function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; fgoal = null; if (navigator.vibrate) navigator.vibrate(8); }
-function fitFrame() { if (fsm && fsm.s < 0.95) animateZoom(state.zoom / fsm.s); }
+function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; plan.framed = false; fgoal = null; if (navigator.vibrate) navigator.vibrate(8); }
+function fitFrame() { if (plan) plan.framed = true; autoFrame(); }
 
 // 只在内容变化时才改 DOM，避免每帧触发页面重排
 const _dom = new Map();
@@ -1173,8 +1239,8 @@ function buildUI() {
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
-  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
-  for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
+  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; af = { z: 1, px: 0, py: 0 }; afGoal = null; afBase = null; plan = null; fsm = null; fgoal = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
+  for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('revClose').onclick = () => { $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
   $('tabOrig').onclick = () => { reviewIdx = 0; showReview(); };
