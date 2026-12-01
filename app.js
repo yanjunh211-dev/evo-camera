@@ -106,7 +106,8 @@ const PARAMS = [
 // 分离色调：[阴影 r,g,b, 高光 r,g,b, 强度]，只由滤镜预设决定
 const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
 const PRESETS = [
-  { p: {} },
+  // 原片：干净、真实，只做轻微的高光柔化，不加色
+  { p: { film: 0.3, contrast: 1.03 } },
   { p: { exposure: 0.1, contrast: 1.05, saturation: 1.1, temp: 0.45, fade: 0.1, vignette: 0.25 } },
   { p: { contrast: 1.12, saturation: 1.15, temp: 0.15, tint: -0.25, vignette: 0.2, split: [0.0, 0.35, 0.45, 1.0, 0.6, 0.3, 0.35] } },
   { p: { exposure: 0.15, contrast: 0.85, saturation: 0.7, fade: 0.55, temp: -0.05, highlights: -0.2 } },
@@ -151,11 +152,15 @@ void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
 uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
-uniform vec2 res; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform float splitA;
+uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
   vec3 o = texture2D(tex, tuv).rgb * gain;
+  if (plook.x != 1.0 || plook.y != 1.0) { // 取景模仿成片的对比和饱和
+    float pl = dot(o, vec3(0.299, 0.587, 0.114));
+    o = mix(vec3(pl), o, plook.y); o = (o - 0.45) * plook.x + 0.45;
+  }
   vec3 c = o;
   // 色散：越靠边红蓝通道错开越多，像老镜头
   if (aberration > 0.0) {
@@ -169,9 +174,9 @@ void main(){
   }
   // 色彩校准：网页拿到的相机画面偏灰偏淡，按 iPhone 原相机的成片拉黑位、提高光、加饱和
   if (base > 0.0) {
-    c = c * 1.117 - 0.054;
+    c = c * 1.06 - 0.025;
     float bl = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(bl), c, 1.24);
+    c = mix(vec3(bl), c, 1.08);
     o = clamp(c, 0.0, 1.0);
   }
   // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
@@ -233,15 +238,22 @@ void main(){
 let drawGain = null;
 // 取景校色：iPhone 拍高清帧时系统处理出来的颜色（更暖、更浓）和取景画面不同，用户要以成片为准。
 // 每拍一张，就用"高清帧平均色 / 取景平均色"更新这个比例并记住，取景按它校色，成片保持原样
-let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain')); if (Array.isArray(v) && v.length === 3) return v; } catch (e) {} return [1.06, 0.98, 0.88]; })();
+let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain2')); if (Array.isArray(v) && v.length === 3) return v; } catch (e) {} return [1.05, 0.99, 0.9]; })();
+// 除了颜色，高清帧的对比度和饱和度也和取景不同：一起学，取景按 [对比, 饱和] 校正
+let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook')); if (Array.isArray(v) && v.length === 2) return v; } catch (e) {} return [1.08, 1.2]; })();
 const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
 const meanCtx = meanCv.getContext('2d', { willReadFrequently: true });
 function frameMean() {
   try {
     const r = srcRect(); meanCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, 32, 24);
-    const d = meanCtx.getImageData(0, 0, 32, 24).data; const m = [0, 0, 0];
-    for (let i = 0; i < d.length; i += 4) { m[0] += d[i]; m[1] += d[i + 1]; m[2] += d[i + 2]; }
-    return m.map((v) => v / (d.length / 4) + 1);
+    const d = meanCtx.getImageData(0, 0, 32, 24).data, n = d.length / 4; const m = [0, 0, 0]; let l1 = 0, l2 = 0, sat = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2], l = r * 0.299 + g * 0.587 + b * 0.114, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      m[0] += r; m[1] += g; m[2] += b; l1 += l; l2 += l * l; sat += mx ? (mx - mn) / mx : 0;
+    }
+    const lm = l1 / n, out = m.map((v) => v / n + 1);
+    out.lstd = Math.sqrt(Math.max(1, l2 / n - lm * lm)); out.sat = sat / n + 0.01;
+    return out;
   } catch (e) { return null; }
 }
 function makeGL(canvas, preserve) {
@@ -256,7 +268,7 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
   return {
     canvas, draw(src, w, h, mirror, crop, params, strength, base) {
       const P = params || state.params, S = P.split || NO_SPLIT;
@@ -266,7 +278,9 @@ function makeGL(canvas, preserve) {
       for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
       if (!params) { gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); gl.uniform1f(u.temp, (P.temp ?? 0) + state.wb); } // 取景和拍照都带上滑动调的曝光
       gl.uniform1f(u.strength, strength ?? state.strength);
-      const G = drawGain || (!params || base ? previewGain : [1, 1, 1]); gl.uniform3f(u.gain, G[0], G[1], G[2]);
+      const live = !drawGain && (!params || base); // 取景画面（拍高清时 drawGain 会设成 1，成片不校）
+      const G = drawGain || (live ? previewGain : [1, 1, 1]); gl.uniform3f(u.gain, G[0], G[1], G[2]);
+      const L = live ? previewLook : [1, 1]; gl.uniform2f(u.plook, L[0], L[1]);
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
@@ -1279,7 +1293,9 @@ async function capture() {
   drawGain = changed ? [1, 1, 1] : null; // 高清帧不校色（以成片为准）；没切高清时成片就用取景同样的校色，保证一致
   if (pre && post) {
     previewGain = previewGain.map((g, i) => g * 0.4 + Math.max(0.7, Math.min(1.45, post[i] / pre[i])) * 0.6);
-    try { localStorage.setItem('evo.pgain', JSON.stringify(previewGain)); } catch (e) {}
+    const con = Math.max(0.7, Math.min(1.5, post.lstd / pre.lstd)), sat = Math.max(0.7, Math.min(1.8, post.sat / pre.sat));
+    previewLook = [previewLook[0] * 0.4 + con * 0.6, previewLook[1] * 0.4 + sat * 0.6];
+    try { localStorage.setItem('evo.pgain2', JSON.stringify(previewGain)); localStorage.setItem('evo.plook', JSON.stringify(previewLook)); } catch (e) {}
   }
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
   try { captureFrame(shotSub0, shotTarget0); } finally { drawGain = null; capturing = false; restorePreview(changed); }
