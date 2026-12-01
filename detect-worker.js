@@ -50,14 +50,18 @@ function run(bmp, hasFace) {
   return out;
 }
 
-self.onmessage = (e) => {
+self.onmessage = async (e) => {
   const m = e.data;
   if (m.type === 'frame') {
     const t0 = performance.now();
-    let res = null;
-    try { res = run(m.bitmap, m.hasFace); } catch (err) { res = null; }
-    m.bitmap.close();
-    postMessage({ type: 'result', id: m.id, res, ms: performance.now() - t0 });
+    let res = null, bmp = m.bitmap, vfErr = false;
+    try {
+      // 主线程直接传相机原始画面（VideoFrame），在这里裁剪缩小，主线程就不用做这一步了
+      if (!bmp && m.vframe) { const c = m.crop; try { bmp = await createImageBitmap(m.vframe, c.x, c.y, c.w, c.h, { resizeWidth: m.size.w, resizeHeight: m.size.h, resizeQuality: 'low' }); } catch (err) { vfErr = true; throw err; } }
+      res = run(bmp, m.hasFace);
+    } catch (err) { res = null; }
+    try { if (m.vframe) m.vframe.close(); if (bmp) bmp.close(); } catch (err) {}
+    postMessage({ type: 'result', id: m.id, res, ms: performance.now() - t0, vfErr });
   }
 };
 

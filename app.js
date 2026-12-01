@@ -151,16 +151,16 @@ void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
 uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
-uniform vec2 res; uniform vec4 crop; uniform vec3 splitS, splitH; uniform float splitA;
+uniform vec2 res; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
-  vec3 o = texture2D(tex, tuv).rgb;
+  vec3 o = texture2D(tex, tuv).rgb * gain;
   vec3 c = o;
   // 色散：越靠边红蓝通道错开越多，像老镜头
   if (aberration > 0.0) {
     vec2 dd = (uv - 0.5) * aberration * 0.012 * crop.zw;
-    c.r = texture2D(tex, tuv + dd).r; c.b = texture2D(tex, tuv - dd).b;
+    c.r = texture2D(tex, tuv + dd).r * gain.r; c.b = texture2D(tex, tuv - dd).b * gain.b;
   }
   if (sharpness > 0.0) {
     vec2 px = crop.zw / res;
@@ -228,6 +228,19 @@ void main(){
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
+// 拍照时临时切到高分辨率，系统的自动曝光/白平衡会和取景时略有不同：
+// 拍照前后各取一小块画面算平均色，按比例校回来，保证拍出来和取景看到的一样
+let drawGain = null;
+const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
+const meanCtx = meanCv.getContext('2d', { willReadFrequently: true });
+function frameMean() {
+  try {
+    const r = srcRect(); meanCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, 32, 24);
+    const d = meanCtx.getImageData(0, 0, 32, 24).data; const m = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) { m[0] += d[i]; m[1] += d[i + 1]; m[2] += d[i + 2]; }
+    return m.map((v) => v / (d.length / 4) + 1);
+  } catch (e) { return null; }
+}
 function makeGL(canvas, preserve) {
   const gl = canvas.getContext('webgl', { preserveDrawingBuffer: !!preserve, premultipliedAlpha: false, antialias: false });
   if (!gl) throw new Error('WebGL unavailable');
@@ -240,7 +253,7 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
   return {
     canvas, draw(src, w, h, mirror, crop, params, strength, base) {
       const P = params || state.params, S = P.split || NO_SPLIT;
@@ -250,6 +263,7 @@ function makeGL(canvas, preserve) {
       for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
       if (!params) { gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); gl.uniform1f(u.temp, (P.temp ?? 0) + state.wb); } // 取景和拍照都带上滑动调的曝光
       gl.uniform1f(u.strength, strength ?? state.strength);
+      const G = drawGain || [1, 1, 1]; gl.uniform3f(u.gain, G[0], G[1], G[2]);
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
@@ -308,6 +322,7 @@ async function openCamera() {
     const scale = def >= 1.5 ? def : 1;
     hw = { min: caps.zoom.min, max: caps.zoom.max, scale, ultra: caps.zoom.min / scale <= 0.55 };
     camInfo = `zoom ${caps.zoom.min}–${caps.zoom.max}, default ${def}, ×${scale}`;
+    hwApplied = def || caps.zoom.min; hwAppliedNext = null;
     state.lens = 'wide'; state.dzoom = 1;
     await applyHwZoom(state.zoom);
   } else if (multi) {
@@ -331,7 +346,7 @@ function srcRect() {
   const vw = video.videoWidth || 3, vh = video.videoHeight || 4; let w = vw, h = vh;
   let r = RATIOS[state.ratio]; if (r && vw > vh) r = 1 / r; // 横拿手机时比例跟着转
   if (r) { if (w / h > r) w = h * r; else h = w / r; }
-  w /= state.dzoom; h /= state.dzoom;
+  const dz = hwDigital(); w /= dz; h /= dz;
   const bw = w, bh = h; w /= af.z; h /= af.z;
   const sx = Math.max(0, Math.min(vw - w, (vw - w) / 2 + af.px * bw)), sy = Math.max(0, Math.min(vh - h, (vh - h) / 2 + af.py * bh));
   return { sx, sy, sw: w, sh: h, vw, vh };
@@ -433,7 +448,7 @@ function zoomTick(ts) {
   const a = 1 - Math.exp(-dt / 0.06);
   let z = Math.exp(Math.log(state.zoom) + (Math.log(zoomWant) - Math.log(state.zoom)) * a);
   if (Math.abs(Math.log(z / zoomWant)) < 0.004) z = zoomWant;
-  if (hw) { state.zoom = z; if (ts - lastHwSend > 90 || z === zoomWant) { lastHwSend = ts; applyHwZoom(z); } }
+  if (hw) { state.zoom = z; newVideoFrame = true; if (ts - lastHwSend > 90 || z === zoomWant) { lastHwSend = ts; applyHwZoom(z, dialOn || pinch ? 1.15 : 1); } }
   else { // 只在当前镜头内做数码变焦，松手后再决定要不要换镜头
     const base = state.lens === 'ultra' ? 0.5 : state.lens === 'tele' ? teleX : 1;
     state.dzoom = Math.max(1, z / base); state.zoom = base * state.dzoom;
@@ -490,19 +505,23 @@ function onLensMove(e) {
 function onLensUp(e) {
   if (!lensDrag) return; clearTimeout(lensDrag.timer);
   const d = lensDrag; lensDrag = null;
-  if (d.moved) { showDial(false); if (!hw) setZoom(state.zoom); }
+  if (d.moved) { showDial(false); if (!hw) setZoom(state.zoom); else applyHwZoom(state.zoom); }
   else if (d.btn) animateZoom(+d.btn.dataset.z); // 点按钮：平滑切到这个倍数（再点一次当前按钮会回到整数倍）
 }
 let hwPending = null, hwBusy = false;
-function applyHwZoom(z) {
-  // 显示倍数 → 硬件变焦值（虚拟相机里 1.0 = 超广角 0.5×）
-  const want = Math.max(hw.min, Math.min(hw.max, z * hw.scale));
-  const shown = want / hw.scale;
-  state.dzoom = Math.max(1, z / shown); // 超过硬件上限的部分用数码变焦
+// 硬件变焦每次下发都要几十毫秒才生效，拖转盘时画面会一顿一顿：
+// 记下"画面里实际已经生效的硬件倍数"，和目标倍数之间的差用数码裁剪每帧补上，看起来就是连续的。
+// 拖动时硬件故意比目标少放大一点（留出余量），往回缩时也有数码可补；松手后再精确对齐。
+let hwApplied = 1, hwAppliedNext = null, hwAppliedWait = 0;
+function hwDigital() { return hw ? Math.max(1, state.zoom / (hwApplied / hw.scale)) : state.dzoom; }
+function applyHwZoom(z, lead) {
+  // 显示倍数 → 硬件变焦值（按 hw.scale 换算）
+  const want = Math.max(hw.min, Math.min(hw.max, (z / (lead || 1)) * hw.scale));
+  state.dzoom = 1;
   hwPending = want; if (hwBusy) return Promise.resolve();
   hwBusy = true;
   const run = () => { const v = hwPending; hwPending = null;
-    return stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {}).then(() => { if (hwPending != null) return run(); hwBusy = false; }); };
+    return stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {}).then(() => { if (hasRVFC) { hwAppliedNext = v; hwAppliedWait = 0; } else hwApplied = v; if (hwPending != null) return run(); hwBusy = false; }); };
   return run();
 }
 async function setZoom(z) {
@@ -598,7 +617,7 @@ function onTouchMove(e) {
   const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   showDial(true); liveZoom(pinch.zz * d / pinch.d);
 }
-function onTouchEnd(e) { if (evDrag) { if (evDrag.on) { evDragAt = performance.now(); evDrag = null; showEv(); } evDrag = null; } if (pinch && e.touches.length < 2) { pinch = null; pinchedAt = performance.now(); showDial(false); if (!hw) setZoom(state.zoom); } }
+function onTouchEnd(e) { if (evDrag) { if (evDrag.on) { evDragAt = performance.now(); evDrag = null; showEv(); } evDrag = null; } if (pinch && e.touches.length < 2) { pinch = null; pinchedAt = performance.now(); showDial(false); if (!hw) setZoom(state.zoom); else applyHwZoom(state.zoom); } }
 
 // 取景画布按视频比例完整显示（所见即所拍）
 const stage = $('stage'), viewCv = $('view'), ov = $('overlay'), octx = ov.getContext('2d');
@@ -682,7 +701,7 @@ async function enableMotion() {
 
 // ---------- 主体识别 ----------
 // AI 模型在后台线程（detect-worker.js）里跑；主线程只负责把缩小的画面送过去
-let bitmapResize = null, worker = null, workerReady = false, workerBusy = false, detInterval = 120, lastSent = 0, frameId = 0;
+let useVFrame = null, bitmapResize = null, worker = null, workerReady = false, workerBusy = false, detInterval = 120, lastSent = 0, frameId = 0;
 let aiFaces = [], aiObjs = []; // worker 最近的识别候选（视频归一化坐标，未镜像）
 let aiOk = false; // AI 模型可用
 const stillWaiters = new Map();
@@ -735,8 +754,9 @@ function loadModels() {
       done(m.res ? m.res.faces.concat(m.res.objs || []) : []);
     } else if (m.type === 'result') {
       workerBusy = false;
+      if (m.vfErr) useVFrame = false; // 后台线程处理不了 VideoFrame，退回老办法
       if (m.res && m.id > ignoreUpTo) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
-      detInterval = Math.min(450, Math.max(150, m.ms * 1.5)); // 手机忙时自动放慢识别频率
+      detInterval = Math.min(700, Math.max(mainThreadAI ? 600 : 220, m.ms * 2.2)); // 识别约每秒 3–4 次就够（框是缓动的），手机越忙越慢
     } else if (m.type === 'error') workerFailed(m.message);
   };
   worker.onerror = (e) => { e.preventDefault && e.preventDefault(); workerFailed(e.message || 'worker'); };
@@ -746,12 +766,22 @@ $('engine').addEventListener('click', () => { if (engineKey === 'engSal') { load
 async function sendFrame(ts) {
   // 后台线程 3 秒没回应（比如切出去再回来被系统挂掉）就重启它
   if (worker && workerBusy && ts - workerSentAt > 3000) { workerFailed('timeout'); return; }
-  if (!worker || !workerReady || workerBusy || ts - lastSent < detInterval) return;
+  if (!worker || !workerReady || workerBusy || ts - lastSent < detInterval * (okLatched ? 1.6 : 1)) return; // 已对齐时再放慢
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
   lastSent = ts; workerSentAt = ts; workerBusy = true;
   try {
     const r = srcRect(), k = 512 / Math.max(r.sw, r.sh);
     const w = Math.round(r.sw * k), h = Math.round(r.sh * k);
+    // 最省的方式：把相机原始画面（VideoFrame）直接交给后台线程，裁剪缩小都在那边做，取景画面不受影响
+    if (useVFrame !== false && !mainThreadAI && typeof VideoFrame === 'function') {
+      try {
+        const vf = new VideoFrame(video, { timestamp: Math.round(ts * 1000) });
+        if ((vf.displayWidth > vf.displayHeight) !== (video.videoWidth > video.videoHeight)) { vf.close(); throw new Error('rotated'); } // 方向和画面不一致就不用这条路
+        const sx = vf.displayWidth / video.videoWidth, sy = vf.displayHeight / video.videoHeight;
+        worker.postMessage({ type: 'frame', id: ++frameId, vframe: vf, crop: { x: Math.round(r.sx * sx), y: Math.round(r.sy * sy), w: Math.round(r.sw * sx), h: Math.round(r.sh * sy) }, size: { w, h }, hasFace: aiFaces.length > 0 }, [vf]);
+        useVFrame = true; return;
+      } catch (e) { useVFrame = false; }
+    }
     let bitmap = null;
     // 能直接让浏览器裁剪缩小就不经过画布（省一次主线程绘制）
     if (bitmapResize !== false) { try { bitmap = await createImageBitmap(video, r.sx, r.sy, r.sw, r.sh, { resizeWidth: w, resizeHeight: h, resizeQuality: 'low' }); bitmapResize = bitmap.width === w; if (!bitmapResize) { bitmap.close(); bitmap = null; } } catch (e) { bitmapResize = false; } }
@@ -860,7 +890,7 @@ function stepTrack() {
   lock.cx = (bx + TPL / 2) / f.w; lock.cy = (by + TPL / 2) / f.h;
 }
 
-let pending = null, pendingN = 0, stableN = 0;
+let pending = null, pendingN = 0, stableN = 0, trackTick = 0;
 function detect(ts) {
   const cands = candidates();
   if (lock) {
@@ -871,7 +901,7 @@ function detect(ts) {
       if (++lock.lost > 6) startTrack(lock.cx, lock.cy, lock.w, lock.h, lock.auto, lock.label, lock.kind); else return subject;
     }
     if (lock && lock.mode === 'track') {
-      stepTrack();
+      if ((trackTick = (trackTick + 1) % 2) === 0) stepTrack(); // 画面跟踪要读像素，隔一次做一次，减少取景卡顿
       if (lock) { const back = cands.find((c) => near(c, lock) < 0.12); if (back) { lock = { mode: 'det', auto: lock.auto, label: back.label, kind: back.kind, cx: back.cx, cy: back.cy, w: back.w, h: back.h, lost: 0 }; return { ...back, locked: !lock.auto }; } }
       if (lock) return mk({ x: lock.cx - lock.w / 2, y: lock.cy - lock.h / 2, w: lock.w, h: lock.h }, { label: lock.auto ? lock.label : 'locked', kind: lock.kind || 'lock', locked: !lock.auto });
       return null;
@@ -973,7 +1003,7 @@ let missCount = 0;
 const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let newVideoFrame = true;
 let lastVF = performance.now(), lastVT = -1, resumeAt = 0;
-function onVideoFrame() { newVideoFrame = true; lastVF = performance.now(); video.requestVideoFrameCallback(onVideoFrame); }
+function onVideoFrame() { newVideoFrame = true; lastVF = performance.now(); if (hwAppliedNext != null && ++hwAppliedWait >= 2) { hwApplied = hwAppliedNext; hwAppliedNext = null; } video.requestVideoFrameCallback(onVideoFrame); }
 // 保存照片时弹出系统分享面板、切到别的 App 再回来，iOS 可能把相机画面暂停或停掉：检测到画面不动就自动恢复
 async function resumeCamera(force) {
   const now = performance.now(); if (!stream || capturing || now - resumeAt < 2500) return; resumeAt = now;
@@ -1240,9 +1270,12 @@ async function capture() {
   const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '0.7';
   requestAnimationFrame(() => { fl.style.transition = 'opacity .25s'; fl.style.opacity = '0'; });
   const shotSub0 = subject ? { ...subject } : null, shotTarget0 = target ? { ...target } : null;
+  const pre = frameMean();
   const changed = await grabHQ();
+  const post = changed ? frameMean() : null;
+  drawGain = pre && post ? pre.map((v, i) => Math.max(0.75, Math.min(1.33, v / post[i]))) : null;
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
-  try { captureFrame(shotSub0, shotTarget0); } finally { capturing = false; restorePreview(changed); }
+  try { captureFrame(shotSub0, shotTarget0); } finally { drawGain = null; capturing = false; restorePreview(changed); }
 }
 function captureFrame(shotSub0, shotTarget0) {
   const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
