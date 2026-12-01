@@ -1536,9 +1536,12 @@ async function toggleRecord() {
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { toast(t('noRecord')); return; }
   let audio = null;
   try { audio = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { /* 没有麦克风权限就录无声视频 */ }
+  // iOS 上单独再要一次麦克风，有时会把正在用的摄像头停掉：发现摄像头断了就重新打开
+  const vt = stream && stream.getVideoTracks()[0];
+  if (!vt || vt.readyState === 'ended' || vt.muted) { try { await openCamera(); await nextVideoFrame(); } catch (e) {} }
   const r = srcRect(), k = Math.min(1, 1080 / Math.min(r.sw, r.sh));
   const cv = document.createElement('canvas'); cv.width = Math.round(r.sw * k / 2) * 2; cv.height = Math.round(r.sh * k / 2) * 2;
-  const gl = makeGL(cv, false); gl.draw(video, cv.width, cv.height, state.facing === 'user', cropUV(r));
+  const gl = makeGL(cv, true); gl.draw(video, cv.width, cv.height, state.facing === 'user', cropUV(r));
   const vs = cv.captureStream(30); if (audio) audio.getAudioTracks().forEach((tr) => vs.addTrack(tr));
   const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
   const mr = new MediaRecorder(vs, mime ? { mimeType: mime, videoBitsPerSecond: 8e6 } : undefined); const chunks = [];
@@ -1671,7 +1674,7 @@ function buildUI() {
   $('fileImport').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importPhoto(f); };
   document.querySelectorAll('#capSeg button').forEach((b) => b.onclick = () => {
     if (rec) return; state.cap = b.dataset.cap;
-    document.querySelector('.modesrow').style.visibility = state.cap === 'video' ? 'hidden' : '';
+    $('shutter').classList.toggle('vid', state.cap === 'video'); // 旧版的 .modesrow 已删掉，之前这里报错导致切不到录像
     document.querySelectorAll('#capSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   PRESETS.forEach((pr, i) => {
