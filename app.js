@@ -130,7 +130,7 @@ void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
 uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
-uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform vec3 qi[9], qo[9]; uniform float qon; uniform mat3 lm; uniform vec3 lc[9]; uniform float lon; uniform float splitA;
+uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform vec3 qi[9], qo[9]; uniform float qon; uniform mat3 lm; uniform vec3 lc[9]; uniform float lon; uniform vec3 bcv[9]; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
@@ -157,6 +157,12 @@ void main(){
     c *= vec3(0.99, 1.0, 1.01);
     float bl = dot(c, vec3(0.299, 0.587, 0.114));
     c = mix(vec3(bl), c, 1.02);
+    // 向 iPhone 原相机靠：每个通道一条明暗曲线（用同一场景"我们的原片 vs 苹果原片"拟合：中间调压暗、通透、天空回到蓝色）
+    vec3 bz = clamp(c, 0.0, 1.0) * 8.0, by = bcv[0];
+    for (int i = 0; i < 8; i++) by += (bcv[i+1] - bcv[i]) * clamp(bz - float(i), 0.0, 1.0);
+    // 颜色比苹果淡一点（用户：颜色不要那么重）
+    bl = dot(by, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(bl), by, 0.88);
     o = clamp(c, 0.0, 1.0);
   }
   // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
@@ -229,6 +235,8 @@ void main(){
 // 拍照前后各取一小块画面算平均色，按比例校回来，保证拍出来和取景看到的一样
 // 成片对齐取景：拍照前先把取景画面按同样设置渲染一张小图量出颜色/对比，
 // 高清成片渲染后再量一次，用每个通道的"平均+反差"把成片映射回取景的样子（iPhone 高清帧自带的偏暖、加对比都被抵消）
+// 原片基础曲线（9 个节点 × RGB），2026-12-01 按用户同场景对比图拟合到接近苹果原相机
+const BASE_CURVE = new Float32Array([0.0102, 0.0051, 0.0123, 0.0803, 0.0817, 0.0926, 0.1562, 0.1656, 0.1781, 0.2463, 0.2637, 0.2701, 0.3563, 0.3765, 0.3752, 0.476, 0.5033, 0.4927, 0.6142, 0.6661, 0.6461, 0.7755, 0.8482, 0.8507, 0.9403, 1.0, 1.0]);
 const QS = [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98];
 let outMap = null, statGL = null;
 const statCv2 = document.createElement('canvas'); statCv2.width = 96; statCv2.height = 72;
@@ -292,7 +300,7 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'qon', 'lon', 'lm']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'qon', 'lon', 'lm', 'bcv']) u[n] = gl.getUniformLocation(prog, n);
   u.lc = gl.getUniformLocation(prog, 'lc'); u.qi = gl.getUniformLocation(prog, 'qi'); u.qo = gl.getUniformLocation(prog, 'qo');
   return {
     canvas, draw(src, w, h, mirror, crop, params, strength, base) {
@@ -309,6 +317,7 @@ function makeGL(canvas, preserve) {
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       const LT = P.lut; gl.uniform1f(u.lon, LT ? 1 : 0); if (LT) { gl.uniformMatrix3fv(u.lm, false, LT.mt || (LT.mt = new Float32Array([0, 1, 2].flatMap((c) => [0, 1, 2].map((r) => LT.M[r][c]))))); gl.uniform3fv(u.lc, LT.ct || (LT.ct = new Float32Array([...Array(9)].flatMap((_, k) => [0, 1, 2].map((ch) => LT.C[ch][k]))))); }
+      gl.uniform3fv(u.bcv, BASE_CURVE);
       gl.uniform1f(u.qon, outMap ? 1 : 0); if (outMap) { gl.uniform3fv(u.qi, outMap.qi); gl.uniform3fv(u.qo, outMap.qo); }
       gl.uniform1f(u.seed, capturing ? 3.7 : (performance.now() % 1000) / 100);
       gl.uniform2f(u.res, w, h); gl.uniform1f(u.mirror, mirror ? 1 : 0);
