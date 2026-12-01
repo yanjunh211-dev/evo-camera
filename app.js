@@ -972,12 +972,30 @@ function smooth(prev, next) {
 let missCount = 0;
 const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let newVideoFrame = true;
-function onVideoFrame() { newVideoFrame = true; video.requestVideoFrameCallback(onVideoFrame); }
+let lastVF = performance.now(), lastVT = -1, resumeAt = 0;
+function onVideoFrame() { newVideoFrame = true; lastVF = performance.now(); video.requestVideoFrameCallback(onVideoFrame); }
+// 保存照片时弹出系统分享面板、切到别的 App 再回来，iOS 可能把相机画面暂停或停掉：检测到画面不动就自动恢复
+async function resumeCamera(force) {
+  const now = performance.now(); if (!stream || capturing || now - resumeAt < 2500) return; resumeAt = now;
+  const tr = stream.getVideoTracks()[0];
+  if (force || !tr || tr.readyState === 'ended' || tr.muted) { try { await openCamera(); } catch (e) {} lastVF = performance.now(); return; }
+  try { await video.play(); } catch (e) {}
+  if (hasRVFC) video.requestVideoFrameCallback(onVideoFrame);
+  lastVF = performance.now();
+  setTimeout(() => { if (performance.now() - lastVF > 1200) resumeCamera(true); }, 1500); // 还是不动就重开相机
+}
+function watchCamera(ts) {
+  if (document.hidden || !$('review').hidden || !stream || capturing) return;
+  if (!hasRVFC && video.currentTime !== lastVT) { lastVT = video.currentTime; lastVF = ts; }
+  if (ts - lastVF > 1500) resumeCamera(false);
+}
+addEventListener('pageshow', () => resumeCamera(false));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastVF = performance.now(); setTimeout(() => resumeCamera(false), 300); } });
 if (hasRVFC) video.requestVideoFrameCallback(onVideoFrame);
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
-  stepAf(ts);
+  stepAf(ts); watchCamera(ts);
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   let drew = false;
@@ -1538,7 +1556,7 @@ function buildUI() {
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame'], ['optSound', 'sound']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('evBadge').onclick = () => { state.ev = 0; newVideoFrame = true; showEv(); };
   $('optHisto').onchange = (e) => { state.histo = e.target.checked; $('histo').hidden = !state.histo; };
-  $('revClose').onclick = () => { if (ed && ed.prev) closeEdit(); $('review').hidden = true; };
+  $('revClose').onclick = () => { if (ed && ed.prev) closeEdit(); $('review').hidden = true; lastVF = performance.now(); if (video.paused) resumeCamera(false); };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
   $('tabOrig').onclick = () => { reviewIdx = 0; showReview(); };
   $('revSave').onclick = () => save([lastShots.type === 'video' ? lastShots.blob : reviewIdx === 1 ? lastShots.ai : lastShots.orig]);
