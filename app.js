@@ -56,6 +56,25 @@ const I18N = {
     labels: {},
   },
 };
+// AI 构图 v3 的文字
+Object.assign(I18N.zh, {
+  sc_portrait: '人像', sc_group: '合影', sc_pet: '宠物', sc_food: '美食静物', sc_vehicle: '交通工具', sc_street: '街道', sc_people: '人物', sc_architecture: '建筑', sc_landscape: '风景', sc_plants: '植物', sc_night: '夜景', sc_general: '日常',
+  elPeople: '人', elSky: '天空', elPlant: '植物', elBuilding: '建筑', elStreet: '街道', elAnimal: '动物', elFood: '食物', elNight: '暗光',
+  pt_place: '主体位置', pt_size: '主体大小', pt_edge: '完整度', pt_horizon: '地平线', pt_level: '水平', pt_balance: '平衡感', pt_symmetry: '对称', pt_focus: '视觉焦点', tip_symmetry: '找中轴线，让画面左右对称', tip_focus: '画面太杂，靠近或点一下画面指定主体',
+  tip_place: '按箭头移动手机，把主体放到框里的位置', tip_size: '调整距离，让主体大小合适', tip_edge: '主体被画面边缘切到了，留出一点空间', tip_horizon: '把地平线放到上或下三分线上', tip_level: '扶正手机，保持水平', tip_balance: '画面一侧太重，往另一边带一点',
+  grade: (s) => (s >= 85 ? '很棒' : s >= 70 ? '不错' : s >= 55 ? '一般' : '待调整'),
+  recPrefix: '推荐', recApplied: '已应用推荐参数', goodShot: '画面不错，可以拍 ✓', vHzLow: '地平线放下三分', vHzHigh: '地平线放上三分',
+  scoreTitle: '构图评分', scoreNote: '按摄影构图规则实时打分（位置、大小、完整、水平、平衡），点这里收起', sceneBtn: '场景和评分', recBtn: '应用推荐参数',
+});
+Object.assign(I18N.en, {
+  sc_portrait: 'Portrait', sc_group: 'Group', sc_pet: 'Pet', sc_food: 'Food & still life', sc_vehicle: 'Vehicle', sc_street: 'Street', sc_people: 'People', sc_architecture: 'Architecture', sc_landscape: 'Landscape', sc_plants: 'Plants', sc_night: 'Night', sc_general: 'Everyday',
+  elPeople: 'people', elSky: 'sky', elPlant: 'plants', elBuilding: 'buildings', elStreet: 'street', elAnimal: 'animal', elFood: 'food', elNight: 'low light',
+  pt_place: 'Placement', pt_size: 'Subject size', pt_edge: 'Not cut off', pt_horizon: 'Horizon', pt_level: 'Level', pt_balance: 'Balance', pt_symmetry: 'Symmetry', pt_focus: 'Clear focus', tip_symmetry: 'Find the center line and keep it symmetric', tip_focus: 'Too busy. Move closer or tap to pick a subject',
+  tip_place: 'Follow the arrow to put the subject where the frame shows', tip_size: 'Change your distance so the subject is the right size', tip_edge: 'The subject is cut off by the edge. Leave some room', tip_horizon: 'Put the horizon on the upper or lower third', tip_level: 'Hold the phone level', tip_balance: 'One side feels heavy. Shift the other way a bit',
+  grade: (s) => (s >= 85 ? 'great' : s >= 70 ? 'good' : s >= 55 ? 'fair' : 'needs work'),
+  recPrefix: 'Try', recApplied: 'Suggested settings applied', goodShot: 'Looks good, take it ✓', vHzLow: 'horizon low', vHzHigh: 'horizon high',
+  scoreTitle: 'Composition score', scoreNote: 'Live score from composition rules (placement, size, cut-offs, level, balance). Tap to close', sceneBtn: 'Scene and score', recBtn: 'Apply suggested settings',
+});
 let lang = (() => { try { const v = localStorage.getItem('evo.lang'); if (v) return v; } catch (e) {} return 'en'; })(); // 默认英文
 const t = (k, ...a) => { const v = I18N[lang][k] ?? I18N.zh[k]; return typeof v === 'function' ? v(...a) : v; };
 let engineKey = 'engLoading';
@@ -714,7 +733,7 @@ function showEv() {
   if (!evDrag) evHide = setTimeout(() => { if (Math.abs(state.ev) < 0.05) el.hidden = true; }, 1500);
 }
 function onTouchStart(e) {
-  if (e.touches.length === 1 && !e.target.closest('#lenses, #planbar, #engine, #evBadge, .modesrow')) { const t0 = e.touches[0]; evDrag = { x: t0.clientX, y: t0.clientY, ev: state.ev, on: false }; }
+  if (e.touches.length === 1 && !e.target.closest('#lenses, #planbar, #aiPanel, #engine, #evBadge, .modesrow')) { const t0 = e.touches[0]; evDrag = { x: t0.clientX, y: t0.clientY, ev: state.ev, on: false }; }
   else evDrag = null;
   if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom, zz: state.zoom }; } }
 function onTouchMove(e) {
@@ -1057,7 +1076,7 @@ function detect(ts) {
 function onTap(e) {
   if (performance.now() - evDragAt < 400) return;
   if (!$('toolPanel').hidden) { openTool(''); return; } // 点取景先收起调节条
-  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar, .modesrow')) return;
+  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar, #aiPanel, .modesrow')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off' || state.cap === 'video') return;
@@ -1158,7 +1177,7 @@ function frame(ts) {
     if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 8) subject = null;
     updatePlan(ts);
   }
-  if (!aiOn) { if (plan || afBase != null) resetFrame(state.cap !== 'video'); subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; }
+  if (!aiOn) { if (plan || afBase != null) resetFrame(state.cap !== 'video'); subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; scene = null; feat = null; liveScore = null; aiRec = null; }
   if (state.histo && drew && !zooming && ts - lastHisto > 250) { lastHisto = ts; drawHisto(); }
   // 提示层：AI 构图开着时 30 帧就够顺（框本身是缓动的），关着时只在必要时画；变焦时让出时间给转盘
   if (ts - lastOverlay > (zooming ? 66 : aiOn ? 32 : 50)) { lastOverlay = ts; drawOverlay(ts); }
@@ -1181,66 +1200,288 @@ function drawHisto() {
 // ---------- AI 构图：建议取景框 ----------
 // 思路：AI 根据主体给出几种推荐取景（特写 / 半身 / 三分…），把推荐取景画成一个跟着主体走的框，
 // 用户移动手机让这个框和屏幕边缘重合即可。坐标都是相对取景画面的 0~1。
+// ================= AI 构图 v3 =================
+// ① 场景识别 → ② 构图分析 → ③ 审美评分 → ④ AR 实时引导 → ⑤ 参数和滤镜推荐
+// 计算都在"用户视角"坐标里做（横拿手机时先把画面转正），画到屏幕上时再换回屏幕坐标
 let plan = null, planLostAt = 0, fsm = null, fgoal = null, lastDraw = 0; // fgoal：目标取景框；fsm：画在屏幕上的框（缓慢追向目标）
 let hintShown = '', hintCand = '', hintSince = 0, okLatched = false;
-const V = (name, tx, ty, fill, dim) => ({ name, tx, ty, fill, dim: dim || 'h' });
-function buildVariants(sub0, mode) {
-  // 横拿时先换到用户视角下排构图，再换回屏幕坐标
-  if (!userOri()) return buildVariantsU(sub0, mode);
-  const [cx, cy] = toUser(sub0.cx, sub0.cy);
-  return buildVariantsU({ ...sub0, cx, cy, w: sub0.h, h: sub0.w }, mode).map((v) => { const [tx, ty] = toScreen(v.tx, v.ty); return { ...v, tx, ty, dim: v.dim === 'w' ? 'h' : v.dim === 'h' ? 'w' : v.dim }; });
+let feat = null, scene = null, sceneCand = '', sceneCandN = 0, lastScene = 0, liveScore = null, liveParts = null;
+let aiRec = null, recCand = '', recCandN = 0;
+const V = (name, tx, ty, fill, dim, anchor) => ({ name, tx, ty, fill, dim: dim || 'h', anchor: anchor || 'sub' });
+const SC_W = 64;
+const scCv = document.createElement('canvas'), scCtx = scCv.getContext('2d', { willReadFrequently: true });
+
+// 把当前取景缩成 64 宽的小图，并转成用户视角（横拿时转 90°，前摄去镜像）
+function sampleUser() {
+  const r = srcRect(), sh = Math.max(16, Math.round(SC_W * r.sh / r.sw));
+  if (scCv.width !== SC_W || scCv.height !== sh) { scCv.width = SC_W; scCv.height = sh; }
+  scCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, SC_W, sh);
+  const d = scCtx.getImageData(0, 0, SC_W, sh).data, o = userOri(), mir = state.facing === 'user';
+  const W = o ? sh : SC_W, H = o ? SC_W : sh, n = W * H;
+  const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), L = new Float32Array(n);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let [sx, sy] = toScreen((x + 0.5) / W, (y + 0.5) / H); if (mir) sx = 1 - sx;
+    const j = (Math.min(sh - 1, (sy * sh) | 0) * SC_W + Math.min(SC_W - 1, (sx * SC_W) | 0)) * 4, i = y * W + x;
+    R[i] = d[j] / 255; G[i] = d[j + 1] / 255; B[i] = d[j + 2] / 255; L[i] = 0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i];
+  }
+  return { W, H, R, G, B, L };
 }
-function buildVariantsU(sub, mode) {
+
+// ① 场景识别：画面特征（天空、地平线、植物、竖直线条、对称、亮度、视觉重心）
+function analyzeScene() {
+  const { W, H, R, G, B, L } = sampleUser(), n = W * H;
+  let mean = 0, green = 0, mr = 0, mg = 0, mb = 0;
+  const S = new Float32Array(n), M = new Float32Array(n), GX = new Float32Array(n), GY = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = R[i], g = G[i], b = B[i], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    S[i] = mx > 0.02 ? (mx - mn) / mx : 0; mean += L[i]; mr += r; mg += g; mb += b;
+    if (g > r * 1.05 && g > b && S[i] > 0.18 && L[i] > 0.08 && L[i] < 0.85) green++;
+  }
+  mean /= n; mr /= n; mg /= n; mb /= n; green /= n;
+  let edge = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    const gx = (L[i - W + 1] + 2 * L[i + 1] + L[i + W + 1]) - (L[i - W - 1] + 2 * L[i - 1] + L[i + W - 1]);
+    const gy = (L[i + W - 1] + 2 * L[i + W] + L[i + W + 1]) - (L[i - W - 1] + 2 * L[i - W] + L[i - W + 1]);
+    GX[i] = gx; GY[i] = gy; M[i] = Math.hypot(gx, gy); edge += M[i];
+  }
+  edge /= n;
+  // 天空：每一列从顶部往下连续"像天空"的像素（偏蓝，或很亮很淡，而且纹理少）
+  const skyLike = (i) => M[i] < 0.25 && ((B[i] > R[i] * 1.02 && B[i] >= G[i] * 0.92 && L[i] > 0.38) || (L[i] > 0.75 && S[i] < 0.2));
+  let sky = 0; const pts = [];
+  for (let x = 0; x < W; x++) { let y = 0; while (y < H && skyLike(y * W + x)) y++; sky += y; if (y >= 2 && y <= H - 3) pts.push([(x + 0.5) / W, y / H]); }
+  sky /= n;
+  // 地平线：天空下沿拟合成一条直线，够直才算
+  let hz = null;
+  if (pts.length > W * 0.55 && sky > 0.05 && sky < 0.85) {
+    // 稳健拟合：先拟合一次，去掉离得远的点（树、楼、人挡住的那几列），再拟合
+    const fit = (P) => { let sx = 0, sy = 0, sxx = 0, sxy = 0; for (const [x, y] of P) { sx += x; sy += y; sxx += x * x; sxy += x * y; } const k = P.length, b = (k * sxy - sx * sy) / Math.max(1e-6, k * sxx - sx * sx); return [(sy - b * sx) / k, b]; };
+    let P = pts, [a, b] = fit(P);
+    for (let it = 0; it < 3; it++) { const res = P.map(([x, y]) => Math.abs(y - a - b * x)).sort((u, v) => u - v), cut = Math.max(0.03, res[Math.floor(res.length * 0.6)] * 2); P = pts.filter(([x, y]) => Math.abs(y - a - b * x) < cut); if (P.length < 4) break; [a, b] = fit(P); }
+    let e = 0; for (const [x, y] of P) e += (y - a - b * x) ** 2; e = Math.sqrt(e / Math.max(1, P.length));
+    if (P.length > W * 0.5 && e < 0.03 && Math.abs(b) < 0.5) hz = { y: a + b * 0.5, slope: b, angle: Math.atan(b * H / W) * 180 / Math.PI };
+  }
+  // 竖直线条（建筑、门窗、柱子）：一列里很多行都是竖向边缘
+  let vlines = 0, prev = false;
+  for (let x = 1; x < W - 1; x++) {
+    let c = 0; for (let y = 1; y < H - 1; y++) { const i = y * W + x; if (Math.abs(GX[i]) > 0.15 && Math.abs(GX[i]) > 2 * Math.abs(GY[i])) c++; }
+    const on = c > (H - 2) * 0.35; if (on && !prev) vlines++; prev = on;
+  }
+  // 左右对称程度
+  let sd = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W / 2; x++) sd += Math.abs(L[y * W + x] - L[y * W + W - 1 - x]);
+  const sym = Math.max(0, 1 - sd / (n / 2) / 0.12);
+  // 视觉重心：和整体颜色差别越大、纹理越多的地方越"重"
+  let wx = 0, wy = 0, ws = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, w = Math.hypot(R[i] - mr, G[i] - mg, B[i] - mb) + M[i] * 0.5; wx += w * (x + 0.5) / W; wy += w * (y + 0.5) / H; ws += w; }
+  const bx = ws ? wx / ws : 0.5, by = ws ? wy / ws : 0.5;
+  // 视觉焦点是否集中：重量分布越散（满屏都是东西）越不集中
+  let vr = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, w = Math.hypot(R[i] - mr, G[i] - mg, B[i] - mb) + M[i] * 0.5; vr += w * (((x + 0.5) / W - bx) ** 2 + ((y + 0.5) / H - by) ** 2); }
+  const focus = Math.max(0, Math.min(1, (0.38 - Math.sqrt(ws ? vr / ws : 0.17)) / 0.14));
+  const sorted = Array.from(L).sort((a, b) => a - b);
+  return { W, H, L, mean, green, edge, sky, hz, vlines, sym, focus, bx, by, p5: sorted[Math.floor(n * 0.05)], p95: sorted[Math.floor(n * 0.95)] };
+}
+function userBox(c) { if (!c) return null; const o = userOri(), [cx, cy] = toUser(c.cx, c.cy); return { ...c, cx, cy, w: o ? c.h : c.w, h: o ? c.w : c.h }; }
+function regionLum(f, b) {
+  let s = 0, k = 0; const x0 = Math.max(0, Math.floor((b.cx - b.w / 2) * f.W)), x1 = Math.min(f.W - 1, Math.ceil((b.cx + b.w / 2) * f.W));
+  const y0 = Math.max(0, Math.floor((b.cy - b.h / 2) * f.H)), y1 = Math.min(f.H - 1, Math.ceil((b.cy + b.h / 2) * f.H));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { s += f.L[y * f.W + x]; k++; }
+  return k ? s / k : f.mean;
+}
+// 识别结果 + 画面特征 → 场景和画面元素
+function classify(f) {
+  const cs = candidates().map(userBox);
+  const faces = cs.filter((c) => c.kind === 'face'), bigFace = faces.some((c) => c.w * c.h > 0.004);
+  const persons = cs.filter((c) => c.label === 'person'), animals = cs.filter((c) => ANIMALS.has(c.label)), veh = cs.filter((c) => VEHICLES.has(c.label));
+  const food = cs.filter((c) => FOOD.has(c.label) && c.label !== 'potted plant' && c.w * c.h > 0.02), plant = cs.some((c) => c.label === 'potted plant');
+  const el = [];
+  if (faces.length || persons.length) el.push('elPeople');
+  if (f.sky > 0.08) el.push('elSky');
+  if (f.green > 0.15 || plant) el.push('elPlant');
+  if (f.vlines >= 2) el.push('elBuilding');
+  if (veh.length || persons.length >= 3) el.push('elStreet');
+  if (animals.length) el.push('elAnimal');
+  if (food.length) el.push('elFood');
+  if (f.mean < 0.16) el.push('elNight');
+  let key;
+  if (cs.some((c) => c.kind === 'group')) key = 'group';
+  else if (bigFace || persons.some((p) => p.h > 0.45)) key = 'portrait';
+  else if (animals.length) key = 'pet';
+  else if (food.length) key = 'food';
+  else if (veh.length && !persons.length) key = 'vehicle';
+  else if (veh.length || persons.length >= 3) key = 'street';
+  else if (persons.length) key = 'people';
+  else if (f.mean < 0.16) key = 'night';
+  else if (f.hz && f.sky > 0.1) key = 'landscape';
+  else if (f.vlines >= 2 || (f.sym > 0.8 && f.vlines >= 1)) key = 'architecture';
+  else if (f.green > 0.3 || plant) key = 'plants';
+  else if (f.sky > 0.25) key = 'landscape';
+  else key = 'general';
+  return { key, el };
+}
+
+// ② 构图分析：按场景列出合适的摆放方式（tx/ty 是主体在成片里的位置，fill 是主体占画面的比例）
+function variantsFor(sub, key, mode, f) {
+  const hzV = () => { const a = [V('vHzLow', 0.5, 2 / 3, 0, 'h', 'hz'), V('vHzHigh', 0.5, 1 / 3, 0, 'h', 'hz')]; return f.sky > 0.4 ? a : a.reverse(); };
+  if (!sub) return f.hz ? hzV() : [];
   if (mode === 'center') return [V('vCenter', 0.5, 0.5, 0)];
   if (mode === 'thirds') {
     const all = [V('vLeftTop', 1 / 3, 1 / 3, 0), V('vRightTop', 2 / 3, 1 / 3, 0), V('vLeftBottom', 1 / 3, 2 / 3, 0), V('vRightBottom', 2 / 3, 2 / 3, 0)];
     return all.sort((a, b) => Math.hypot(a.tx - sub.cx, a.ty - sub.cy) - Math.hypot(b.tx - sub.cx, b.ty - sub.cy));
   }
-  const k = sub.label, side = sub.cx < 0.5 ? [1 / 3, 2 / 3] : [2 / 3, 1 / 3];
-  const L = (n, x) => (x < 0.5 ? n + 'L' : n + 'R');
+  const k = sub.label, side = sub.cx < 0.5 ? [1 / 3, 2 / 3] : [2 / 3, 1 / 3], L = (n, x) => (x < 0.5 ? n + 'L' : n + 'R');
   if (sub.kind === 'face') return [V('vClose', 0.5, 0.4, 0.3), V('vHalf', 0.5, 0.3, 0.14), V(L('vThird', side[0]), side[0], 1 / 3, 0.2), V(L('vThird', side[1]), side[1], 1 / 3, 0.2)];
   if (sub.kind === 'group') return [V('vCenter', 0.5, 0.42, 0.7, 'w'), V('vLoose', 0.5, 0.4, 0.5, 'w')];
-  if (sub.kind === 'person') return [V('vFull', 0.5, 0.5, 0.78), V(L('vThird', side[0]), side[0], 0.52, 0.62), V(L('vThird', side[1]), side[1], 0.52, 0.62)];
+  if (sub.kind === 'person' || k === 'person') {
+    if (key === 'portrait') return [V('vFull', 0.5, 0.5, 0.78), V(L('vThird', side[0]), side[0], 0.52, 0.62), V(L('vThird', side[1]), side[1], 0.52, 0.62)];
+    // 远景人物：放三分线，脚下留地面；有地平线时人站在下三分附近
+    return [V(L('vThird', side[0]), side[0], 0.58, 0.42), V(L('vThird', side[1]), side[1], 0.58, 0.42), V('vCenter', 0.5, 0.55, 0.55)];
+  }
   if (ANIMALS.has(k)) return [V('vClose', 0.5, 0.5, 0.55, 'max'), V(L('vThird', side[0]), side[0], 0.55, 0.4, 'max'), V(L('vThird', side[1]), side[1], 0.55, 0.4, 'max')];
   if (VEHICLES.has(k)) return [V(L('vThird', side[0]), side[0], 0.6, 0.38, 'w'), V(L('vThird', side[1]), side[1], 0.6, 0.38, 'w'), V('vCenter', 0.5, 0.55, 0.6, 'w')];
   if (sub.h / Math.max(0.01, sub.w) > 2.2) return [V('vCenter', 0.5, 0.5, 0.75)];
   if (FOOD.has(k)) return [V('vCenter', 0.5, 0.5, 0.5, 'max'), V('vClose', 0.5, 0.5, 0.75, 'max'), V(L('vSpace', side[0]), side[0], 0.5, 0.35, 'max')];
   return [V('vCenter', 0.5, 0.5, 0.45, 'max'), V(L('vThird', side[0]), side[0], 1 / 3, 0.3, 'max'), V(L('vThird', side[1]), side[1], 1 / 3, 0.3, 'max')];
 }
-function frameFor(sub, v) {
+// 某个摆放方式对应的取景框（用户坐标，s 是框相对当前画面的大小）
+function frameU(v, sub, f) {
+  if (v.anchor === 'hz') { if (!f.hz) return null; return { cx: 0.5, cy: 0.5 + Math.max(-0.22, Math.min(0.22, f.hz.y - v.ty)), s: 1 }; }
+  if (!sub) return null;
   const size = v.dim === 'w' ? sub.w : v.dim === 'max' ? Math.max(sub.w, sub.h) : sub.h;
-  const s = v.fill ? Math.max(0.3, Math.min(1.8, size / v.fill)) : 1;
+  const s = v.fill ? Math.max(0.3, Math.min(1.6, size / v.fill)) : 1;
   return { cx: sub.cx - (v.tx - 0.5) * s, cy: sub.cy - (v.ty - 0.5) * s, s };
 }
-function updatePlan(ts) {
-  if (!subject) { if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; resetFrame(true); } target = null; return; }
-  planLostAt = ts;
-  // 方案一旦生成就保持住：只要还是同一个主体（位置连续），类别标签变了也不重做
-  const same = plan && plan.mode === state.mode && plan.ori === userOri() && near(plan.at, subject) < 0.3;
-  if (!same) {
-    // 换方案时屏幕上的框从当前位置滑过去，不瞬间跳；只有第一次出现才播扫描动画
-    const fresh = !plan || !fsm;
-    plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), ori: userOri(), idx: 0, born: fresh ? ts : ts - 1000, at: subject }; fgoal = null;
+
+// ③ 审美评分：主体位置、大小、完整度、地平线、水平、平衡感，按场景加权，0–100
+function scoreU(fr, sub, f, v, pts) {
+  const P = [], map = (x, y) => [(x - fr.cx) / fr.s + 0.5, (y - fr.cy) / fr.s + 0.5];
+  if (sub) {
+    const [u, w] = map(sub.cx, sub.cy - (sub.kind === 'face' ? sub.h * 0.1 : 0)); // 人脸按眼睛位置算
+    let d = 9; for (const p of pts) d = Math.min(d, Math.hypot(u - p[0], w - p[1]));
+    P.push(['place', Math.exp(-((d / 0.08) ** 2)), 0.35]);
+    if (v && v.fill) {
+      const size = v.dim === 'w' ? sub.w : v.dim === 'max' ? Math.max(sub.w, sub.h) : sub.h;
+      P.push(['size', Math.exp(-((Math.log(size / fr.s / v.fill) / 0.4) ** 2)), 0.2]);
+    }
+    const [u0, v0] = map(sub.cx - sub.w / 2, sub.cy - sub.h / 2), [u1, v1] = map(sub.cx + sub.w / 2, sub.cy + sub.h / 2), m = 0.02;
+    const cut = Math.max(0, m - u0) + Math.max(0, u1 - 1 + m) + Math.max(0, m - v0) + Math.max(0, v1 - 1 + m);
+    P.push(['edge', Math.max(0, 1 - (cut / Math.max(0.05, Math.min(u1 - u0, v1 - v0))) * 1.5), 0.15]);
   }
-  plan.at = { cx: subject.cx, cy: subject.cy };
-  const v = plan.variants[plan.idx], f = frameFor(subject, v);
-  // 目标框：小幅变化直接忽略（死区），大小变化更迟钝
-  if (!fgoal) fgoal = f;
-  else {
-    if (Math.abs(f.cx - fgoal.cx) > 0.012) fgoal.cx += (f.cx - fgoal.cx) * 0.5;
-    if (Math.abs(f.cy - fgoal.cy) > 0.012) fgoal.cy += (f.cy - fgoal.cy) * 0.5;
-    if (Math.abs(f.s - fgoal.s) / fgoal.s > 0.06) fgoal.s += (f.s - fgoal.s) * 0.35;
-  }
-  if (!fsm) fsm = { ...fgoal };
-  target = { x: v.tx, y: v.ty, rule: v.name, s: fgoal.s };
-  // 识别稳定后自动放大并移到最佳构图位置（每个方案只自动做一次；用户手动变焦后不再抢）
-  if (state.autoFrame && !plan.framed && v.fill && ts - plan.born > 900 && ts - manualZoomAt > 2500 && !capturing
-    && Math.abs(fsm.cx - fgoal.cx) < 0.04 && Math.abs(fsm.cy - fgoal.cy) < 0.04 && Math.abs(fsm.s - fgoal.s) / fgoal.s < 0.1) {
-    plan.framed = true; autoFrame();
-  }
+  if (f.hz) { const hy = map(0.5, f.hz.y)[1], d = Math.min(Math.abs(hy - 1 / 3), Math.abs(hy - 2 / 3)); P.push(['horizon', Math.exp(-((d / 0.06) ** 2)), sub ? 0.12 : 0.35]); }
+  const ang = tilt != null ? tilt : f.hz ? f.hz.angle : null;
+  if (ang != null) P.push(['level', Math.exp(-((ang / 2.5) ** 2)), f.hz || (scene && (scene.key === 'architecture' || scene.key === 'landscape')) ? 0.25 : 0.1]);
+  if (!sub && scene && scene.key === 'architecture') P.push(['symmetry', f.sym, 0.25]); // 建筑：对称、竖线不歪
+  else if (!sub && !f.hz) P.push(['focus', f.focus, 0.3]); // 没有明确主体：看画面有没有视觉焦点
+  const bx = map(f.bx, f.by)[0]; P.push(['balance', Math.max(0, 1 - Math.abs(bx - 0.5) * 2.5), 0.1]);
+  let sw = 0, sv = 0; for (const [, val, w] of P) { sw += w; sv += val * w; }
+  return { total: Math.round(35 + 65 * (sw ? sv / sw : 0.5)), parts: P };
 }
+// 候选方案按评分排序（原有顺序也有分量：第一个通常是这类主体最稳妥的构图）
+function rankVariants(list, sub, f) {
+  return list.map((v, i) => { const fr = frameU(v, sub, f); return { v, r: fr ? scoreU(fr, sub, f, v, [[v.tx, v.ty]]).total - 5 * i - 12 * Math.abs(Math.log(fr.s)) : -1e9 }; })
+    .filter((o) => o.r > -1e8).sort((a, b) => b.r - a.r).slice(0, 4).map((o) => o.v);
+}
+
+// ⑤ 参数和滤镜推荐：焦段、曝光、滤镜
+const FILTER_FOR = {}; // 以后加新滤镜时在这里写"场景 → 滤镜序号"，没写的都用原片
+function recommend() {
+  if (!scene || !feat) return null;
+  const k = scene.key, sub = userBox(subject), z0 = state.zoom, wide = minZoom() <= 0.55;
+  let z = z0, ev = 0;
+  if (k === 'portrait' && sub && sub.kind === 'face' && sub.h < 0.16 && z0 < 1.5) z = 2; // 人像用 2× 脸不变形、背景更干净
+  else if ((k === 'plants' || k === 'food') && z0 < 1.5 && (!sub || sub.w * sub.h < 0.08)) z = 2;
+  else if ((k === 'landscape' || k === 'architecture') && wide && z0 >= 0.95 && z0 < 1.5) z = 0.5; // 风景建筑用超广角装下更多
+  else if (k === 'group' && z0 > 1.5) z = 1;
+  if (sub && (k === 'portrait' || k === 'group')) { const fl = regionLum(feat, sub); if (fl < feat.mean - 0.12) ev = 0.7; else if (fl < feat.mean - 0.06) ev = 0.3; } // 逆光人脸提亮
+  if (!ev && feat.p95 > 0.97 && (feat.sky > 0.25 || k === 'night')) ev = -0.3; // 亮天空、夜景灯光：压一点防过曝
+  if (!ev && feat.mean < 0.28 && k !== 'night') ev = 0.3;
+  const preset = FILTER_FOR[k] ?? 0;
+  const zChange = Math.abs(z - z0) > 0.15, evChange = Math.abs(ev - state.ev) > 0.15, pChange = preset !== state.preset && !!PRESETS[preset];
+  return { z, ev, preset, zChange, evChange, pChange, need: zChange || evChange || pChange };
+}
+function applyRec() {
+  if (!aiRec) return;
+  if (aiRec.zChange) animateZoom(aiRec.z);
+  if (aiRec.evChange) { state.ev = aiRec.ev; newVideoFrame = true; showEv(); }
+  if (aiRec.pChange) selectPreset(aiRec.preset);
+  aiRec = { ...aiRec, need: false }; recCand = ''; toast(t('recApplied')); if (navigator.vibrate) navigator.vibrate(8);
+}
+
+function updatePlan(ts) {
+  if (ts - lastScene > 300) {
+    lastScene = ts;
+    try {
+      feat = analyzeScene(); const c = classify(feat);
+      // 场景切换要连续 3 次（约 1 秒）一致，避免标签乱跳
+      if (!scene) scene = c;
+      else if (c.key === scene.key) { scene.el = c.el; sceneCandN = 0; }
+      else { if (c.key === sceneCand) sceneCandN++; else { sceneCand = c.key; sceneCandN = 1; } if (sceneCandN >= 3) { scene = c; sceneCandN = 0; plan = null; fgoal = null; } }
+      const r = recommend(), key = r ? JSON.stringify([r.z, r.ev, r.preset, r.need]) : '';
+      if (key === recCand) { if (++recCandN >= 3) aiRec = r; } else { recCand = key; recCandN = 1; }
+    } catch (e) {}
+  }
+  if (!feat || !scene) return;
+  const sub = userBox(subject), haveAnchor = sub || feat.hz;
+  if (!haveAnchor) {
+    if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; resetFrame(true); }
+    target = null;
+  } else {
+    planLostAt = ts;
+    // 方案生成后保持住：同一个主体（位置连续）、同一个场景就不重做
+    const same = plan && plan.mode === state.mode && plan.ori === userOri() && plan.scene === scene.key && (subject ? plan.at && near(plan.at, subject) < 0.3 : !plan.at);
+    if (!same) {
+      const vs = rankVariants(variantsFor(sub, scene.key, state.mode, feat), sub, feat);
+      if (vs.length) { const fresh = !plan || !fsm; plan = { label: subject ? subject.label : scene.key, kind: subject ? subject.kind : 'scene', scene: scene.key, mode: state.mode, variants: vs, ori: userOri(), idx: 0, born: fresh ? ts : ts - 1000, at: subject ? { cx: subject.cx, cy: subject.cy } : null }; fgoal = null; }
+      else plan = null;
+    }
+    if (plan) {
+      if (subject) plan.at = { cx: subject.cx, cy: subject.cy };
+      const v = plan.variants[Math.min(plan.idx, plan.variants.length - 1)], fu = frameU(v, sub, feat);
+      if (fu) {
+        const [cx, cy] = toScreen(fu.cx, fu.cy), f = { cx, cy, s: fu.s };
+        // 目标框：小幅变化直接忽略（死区），大小变化更迟钝
+        if (!fgoal) fgoal = f;
+        else {
+          if (Math.abs(f.cx - fgoal.cx) > 0.012) fgoal.cx += (f.cx - fgoal.cx) * 0.5;
+          if (Math.abs(f.cy - fgoal.cy) > 0.012) fgoal.cy += (f.cy - fgoal.cy) * 0.5;
+          if (Math.abs(f.s - fgoal.s) / fgoal.s > 0.06) fgoal.s += (f.s - fgoal.s) * 0.35;
+        }
+        if (!fsm) fsm = { ...fgoal };
+        const [tx, ty] = toScreen(v.tx, v.ty);
+        target = subject ? { x: tx, y: ty, rule: v.name, s: fgoal.s } : null;
+        // 识别稳定后自动放大并移到最佳构图位置（每个方案只自动做一次；用户手动变焦后不再抢）
+        if (state.autoFrame && subject && !plan.framed && v.fill && ts - plan.born > 900 && ts - manualZoomAt > 2500 && !capturing
+          && Math.abs(fsm.cx - fgoal.cx) < 0.04 && Math.abs(fsm.cy - fgoal.cy) < 0.04 && Math.abs(fsm.s - fgoal.s) / fgoal.s < 0.1) {
+          plan.framed = true; autoFrame();
+        }
+      }
+    }
+  }
+  // 当前画面的实时评分（平滑一下，数字不乱跳）
+  const pts = plan ? plan.variants.map((v) => [v.tx, v.ty]) : [[0.5, 0.5], ...THIRDS];
+  const sc = scoreU({ cx: 0.5, cy: 0.5, s: 1 }, sub, feat, plan ? plan.variants[plan.idx] : null, pts);
+  liveScore = liveScore == null ? sc.total : liveScore + (sc.total - liveScore) * 0.35; liveParts = sc.parts;
+}
+window.__evoAI = () => ({ feat: feat && { ...feat, L: undefined }, scene, liveScore, liveParts, plan: plan && { scene: plan.scene, idx: plan.idx, v: plan.variants.map((v) => v.name) }, subject, aiRec, cands: candidates().length }); // 调试用
 function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; plan.framed = false; fgoal = null; if (navigator.vibrate) navigator.vibrate(8); }
 function fitFrame() { if (plan) plan.framed = true; autoFrame(); }
+function worstPart() { let worst = null, wv = 0.03; for (const [k, v, w] of liveParts || []) if ((1 - v) * w > wv) { wv = (1 - v) * w; worst = k; } return worst; }
+function sceneText() { return scene ? t('sc_' + scene.key) + (scene.el.length ? ' · ' + scene.el.filter((e) => e !== { portrait: 'elPeople', people: 'elPeople', group: 'elPeople', street: 'elStreet', architecture: 'elBuilding', plants: 'elPlant', pet: 'elAnimal', food: 'elFood', night: 'elNight' }[scene.key]).slice(0, 3).map((e) => t(e)).join(' ') : '') : ''; }
+function recText() {
+  if (!aiRec) return ''; const p = [];
+  if (aiRec.zChange) p.push(fmtZ(aiRec.z) + '×');
+  p.push(t('p' + aiRec.preset));
+  if (aiRec.evChange) p.push('☀ ' + (aiRec.ev > 0 ? '+' : aiRec.ev < 0 ? '−' : '±') + Math.abs(aiRec.ev).toFixed(1));
+  return t('recPrefix') + ' ' + p.join(' · ');
+}
+let aiPanelOpen = false;
+function renderAiPanel() {
+  if (!aiPanelOpen || !liveParts) return;
+  const rows = liveParts.map(([k, v]) => `<div class="prow"><span>${t('pt_' + k)}</span><i><b style="width:${Math.round(v * 100)}%"></b></i><em>${Math.round(v * 100)}</em></div>`).join('');
+  let worst = null, wv = -1; for (const [k, v, w] of liveParts) if ((1 - v) * w > wv) { wv = (1 - v) * w; worst = k; }
+  const html = `<div class="phead">${t('scoreTitle')} · ${Math.round(liveScore)} ${t('grade', liveScore)}</div><div class="psc">${sceneText()}</div>${rows}<div class="ptip">${worst && wv > 0.03 ? t('tip_' + worst) : t('goodShot')}</div><div class="pnote">${t('scoreNote')}</div>`;
+  if (_dom.get('aiPanel') !== html) { _dom.set('aiPanel', html); $('aiPanel').innerHTML = html; }
+  const pb = $('planbar'); $('aiPanel').style.top = (pb.offsetTop + pb.offsetHeight + 6) + 'px';
+}
 
 // 只在内容变化时才改 DOM，避免每帧触发页面重排
 const _dom = new Map();
@@ -1273,8 +1514,21 @@ function drawOverlay(ts) {
   }
   let hint = '', ok = false;
   const aiOn = state.mode !== 'off' && state.cap !== 'video';
+  // AR：识别到的地平线。放在三分线上并且水平时变绿
+  if (aiOn && feat && feat.hz) {
+    const h = feat.hz, good = Math.min(Math.abs(h.y - 1 / 3), Math.abs(h.y - 2 / 3)) < 0.04 && Math.abs(h.angle) < 1.5;
+    const [x0, y0] = toScreen(0.04, h.y - h.slope * 0.46), [x1, y1] = toScreen(0.96, h.y + h.slope * 0.46);
+    octx.save(); octx.strokeStyle = good ? COL.ok : 'rgba(255,255,255,0.75)'; octx.lineWidth = 1.5 * dpr; if (!good) octx.setLineDash([10 * dpr, 6 * dpr]);
+    octx.beginPath(); octx.moveTo(x0 * W, y0 * H); octx.lineTo(x1 * W, y1 * H); octx.stroke(); octx.restore();
+  }
   if (!aiOn) hint = rec ? '' : lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
-  else if (!plan || !fsm) hint = aiOk ? t('noSubject') : t('searching');
+  else if (!plan || !fsm) {
+    // 没有可对齐的框：按评分给建议（风景、建筑等没有主体的场景也能用）
+    if (lv && !levelOk) hint = t('straighten', Math.abs(tilt).toFixed(1));
+    else if (feat && liveScore != null && liveScore >= 82) { hint = t('goodShot'); ok = levelOk; }
+    else if (scene && !/portrait|group|pet|food|vehicle|people|street/.test(scene.key) && worstPart()) hint = t('tip_' + worstPart());
+    else hint = aiOk ? t('noSubject') : t('searching');
+  }
   else {
     // 屏幕上的框按时间平滑追向目标框（约 0.35 秒），看起来是滑过去而不是跳过去
     const dt = Math.min(0.1, (ts - lastDraw) / 1000), a = 1 - Math.exp(-dt / 0.35);
@@ -1308,6 +1562,12 @@ function drawOverlay(ts) {
     octx.beginPath(); octx.moveTo(sx - 9 * dpr, sy); octx.lineTo(sx + 9 * dpr, sy); octx.moveTo(sx, sy - 9 * dpr); octx.lineTo(sx, sy + 9 * dpr); octx.stroke();
     octx.fillStyle = col; octx.beginPath(); octx.arc(cx, cy, (posOk ? 9 : 6) * dpr, 0, Math.PI * 2); octx.fill();
     if (!posOk) { octx.setLineDash([4 * dpr, 5 * dpr]); octx.beginPath(); octx.moveTo(sx, sy); octx.lineTo(cx, cy); octx.stroke(); octx.setLineDash([]); }
+    // AR 箭头：在画面边缘指出手机该往哪移，一闪一闪
+    if (!posOk && !scanning) {
+      const L0 = Math.hypot(dx, dy) || 1, ux = dx / L0, uy = dy / L0, R0 = Math.min(W, H) * 0.36, ax = sx + ux * R0, ay = sy + uy * R0, a0 = 13 * dpr;
+      octx.save(); octx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(ts / 260)); octx.fillStyle = '#ffd25a'; octx.translate(ax, ay); octx.rotate(Math.atan2(uy, ux));
+      octx.beginPath(); octx.moveTo(a0, 0); octx.lineTo(-a0 * 0.7, -a0 * 0.8); octx.lineTo(-a0 * 0.3, 0); octx.lineTo(-a0 * 0.7, a0 * 0.8); octx.closePath(); octx.fill(); octx.restore();
+    }
     if (scanning) hint = t('scanning');
     else if (ok) hint = t('aligned');
     else if (!posOk) {
@@ -1319,11 +1579,21 @@ function drawOverlay(ts) {
       hint = t('alignMove', parts);
     } else if (!sizeOk) hint = f.s < 1 ? t('closer2') : t('backoff');
     else hint = t('straighten', Math.abs(tilt).toFixed(1));
-    setText('altName', `${labelName(plan.label)} · ${t(v.name)}`);
+    setText('altName', (subject ? labelName(plan.label) + ' · ' : '') + t(v.name));
     setText('altCount', plan.variants.length > 1 ? `${plan.idx + 1}/${plan.variants.length}` : '');
   }
-  setHidden('planbar', !(aiOn && plan && fsm));
-  setHidden('btnFit', !(fsm && plan && plan.variants[plan.idx].fill && fsm.s < 0.9));
+  // 顶部：场景 + 实时评分、换构图、参数推荐
+  const showBar = aiOn && !!scene;
+  setHidden('planbar', !showBar);
+  if (showBar) {
+    const sc = Math.round(liveScore ?? 0);
+    setText('scoreNum', String(sc)); setClass('scoreNum', 'good', sc >= 80); setClass('scoreNum', 'low', sc < 60);
+    setText('sceneName', sceneText());
+    setHidden('btnRec', !(aiRec && aiRec.need)); if (aiRec && aiRec.need) setText('recText', recText());
+  }
+  setHidden('btnAlt', !(aiOn && plan && fsm && plan.variants.length > 1));
+  setHidden('btnFit', !(aiOn && fsm && plan && plan.variants[plan.idx].fill && fsm.s < 0.9));
+  setHidden('aiPanel', !(showBar && aiPanelOpen)); renderAiPanel();
   lastDraw = ts;
   // 提示文字至少稳定 0.5 秒才换，"构图到位"立即显示
   if (hint !== hintCand) { hintCand = hint; hintSince = ts; }
@@ -1698,6 +1968,9 @@ function buildUI() {
   $('btnTimer').onclick = () => { state.timer = state.timer === 0 ? 3 : state.timer === 3 ? 10 : 0; syncTopBar(); toast(state.timer ? t('timerOn', state.timer) : t('timerOff')); };
   $('btnAlt').onclick = (e) => { e.stopPropagation(); nextVariant(); };
   $('btnFit').onclick = (e) => { e.stopPropagation(); fitFrame(); };
+  $('btnRec').onclick = (e) => { e.stopPropagation(); applyRec(); };
+  $('btnScene').onclick = (e) => { e.stopPropagation(); aiPanelOpen = !aiPanelOpen; _dom.delete('aiPanel'); };
+  $('aiPanel').onclick = (e) => { e.stopPropagation(); aiPanelOpen = false; };
   $('lenses').addEventListener('pointerdown', onLensDown);
   $('lenses').addEventListener('pointermove', onLensMove);
   $('lenses').addEventListener('pointerup', onLensUp);

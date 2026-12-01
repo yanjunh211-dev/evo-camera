@@ -91,6 +91,16 @@
   #planbar .ic { font-size: 14px; color: #ffd25a; }
   #altCount { font-family: var(--mono); color: rgba(255,255,255,0.7); font-weight: 500; }
   #altCount:empty { display: none; }
+  #planbar { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 24px); }
+  #scoreNum { min-width: 28px; padding: 1px 7px; border-radius: 999px; background: #ffd25a; color: #1a1a18; font-family: var(--mono); font-size: 12px; text-align: center; }
+  #scoreNum.good { background: #4fd17f; } #scoreNum.low { background: #e07a52; color: #fff; }
+  #aiPanel { position: absolute; left: 50%; top: 100px; transform: translateX(-50%); width: min(290px, calc(100% - 32px)); padding: 10px 12px; border-radius: 14px; background: rgba(20,20,18,0.78); color: #fff; font-size: 12px; pointer-events: auto; }
+  #aiPanel .phead { font-weight: 700; font-size: 13px; } #aiPanel .psc { color: rgba(255,255,255,0.7); margin: 2px 0 6px; }
+  #aiPanel .prow { display: flex; align-items: center; gap: 8px; margin: 4px 0; } #aiPanel .prow span { width: 72px; flex: none; }
+  #aiPanel .prow i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18); position: relative; overflow: hidden; }
+  #aiPanel .prow i b { position: absolute; left: 0; top: 0; bottom: 0; background: #ffd25a; border-radius: 2px; }
+  #aiPanel .prow em { width: 24px; text-align: right; font-style: normal; font-family: var(--mono); color: rgba(255,255,255,0.7); }
+  #aiPanel .ptip { margin-top: 6px; color: #ffd25a; font-weight: 600; } #aiPanel .pnote { margin-top: 4px; color: rgba(255,255,255,0.5); font-size: 11px; }
   #dial { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 150px; pointer-events: none; }
   #lenses { touch-action: none; z-index: 2; }
   #lenses.dialing { opacity: 0; }
@@ -172,7 +182,7 @@
   /* 横拿手机（竖屏锁定时）：按钮原地转、提示层整层转，和系统相机一样 */
   :root { --rot: 0deg; --ease: cubic-bezier(.32,.72,.2,1); }
   #hud { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%) rotate(var(--rot)); transition: transform .4s var(--ease), width .4s var(--ease), height .4s var(--ease); pointer-events: none; }
-  #planbar, #engine { pointer-events: auto; }
+  #planbar, #aiPanel, #engine { pointer-events: auto; }
   .iconbtn, .pillbtn, #thumb, #lenses button, .filters .sw { transform: rotate(var(--rot)); transition: transform .4s var(--ease); }
   #lenses button { transition: transform .4s var(--ease), background .2s; }
   #evBadge { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(20,20,18,0.55); color: #ffd25a; font-family: var(--mono); font-size: 13px; font-weight: 600; pointer-events: auto; }
@@ -269,9 +279,12 @@
       <div id="engine"></div>
       <div id="score"></div>
       <div id="planbar" hidden>
+        <button id="btnScene" data-i18n-label="sceneBtn"><b id="scoreNum"></b><span id="sceneName"></span></button>
+        <button id="btnRec" data-i18n-label="recBtn" hidden><span class="ic">✦</span><span id="recText"></span></button>
         <button id="btnAlt" data-i18n-label="altBtn"><span class="ic">↻</span><span id="altName"></span><span id="altCount"></span></button>
         <button id="btnFit" hidden><span class="ic">⤢</span><span data-i18n="fit"></span></button>
       </div>
+      <div id="aiPanel" hidden></div>
       <div id="countdown" hidden></div>
       <div id="toast" hidden></div>
       <div id="recTime" hidden></div>
