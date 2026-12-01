@@ -150,7 +150,7 @@ const VS = `attribute vec2 p; varying vec2 uv; uniform float mirror;
 void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p.y*0.5); gl_Position = vec4(p,0.,1.); }`;
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
-uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed;
+uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
 uniform vec2 res; uniform vec4 crop; uniform vec3 splitS, splitH; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
@@ -166,6 +166,13 @@ void main(){
     vec2 px = crop.zw / res;
     vec3 blur = (texture2D(tex, tuv + vec2(px.x, 0.0)).rgb + texture2D(tex, tuv - vec2(px.x, 0.0)).rgb + texture2D(tex, tuv + vec2(0.0, px.y)).rgb + texture2D(tex, tuv - vec2(0.0, px.y)).rgb) * 0.25;
     c += (c - blur) * sharpness * 1.6;
+  }
+  // 色彩校准：网页拿到的相机画面偏灰偏淡，按 iPhone 原相机的成片拉黑位、提高光、加饱和
+  if (base > 0.0) {
+    c = c * 1.117 - 0.054;
+    float bl = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(bl), c, 1.24);
+    o = clamp(c, 0.0, 1.0);
   }
   // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
   if (halation > 0.0) {
@@ -233,9 +240,9 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA']) u[n] = gl.getUniformLocation(prog, n);
   return {
-    canvas, draw(src, w, h, mirror, crop, params, strength) {
+    canvas, draw(src, w, h, mirror, crop, params, strength, base) {
       const P = params || state.params, S = P.split || NO_SPLIT;
       gl.viewport(0, 0, canvas.width, canvas.height);
       const c = crop || [0, 0, 1, 1]; gl.uniform4f(u.crop, c[0], c[1], c[2], c[3]);
@@ -243,6 +250,7 @@ function makeGL(canvas, preserve) {
       for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
       if (!params) { gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); gl.uniform1f(u.temp, (P.temp ?? 0) + state.wb); } // 取景和拍照都带上滑动调的曝光
       gl.uniform1f(u.strength, strength ?? state.strength);
+      gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
       gl.uniform2f(u.res, w, h); gl.uniform1f(u.mirror, mirror ? 1 : 0);
@@ -1573,7 +1581,7 @@ function updateSwatches() {
     const btns = [...$('filters').children]; let i = listOpen ? 0 : state.preset; swQueue = 1;
     const step = () => {
       if (i >= btns.length || (!listOpen && i !== state.preset)) { swQueue = 0; syncFilterDot(); return; }
-      swatchGL.draw(swSrc, 100, 100, state.facing === 'user', [0, 0, 1, 1], presetParams(i), 1);
+      swatchGL.draw(swSrc, 100, 100, state.facing === 'user', [0, 0, 1, 1], presetParams(i), 1, true);
       btns[i].firstChild.getContext('2d').drawImage(swatchGL.canvas, 0, 0); i++;
       requestAnimationFrame(step);
     };
