@@ -445,10 +445,10 @@ function liveZoom(z, auto) {
 function zoomTick(ts) {
   zoomLoop = 0; if (zoomWant == null) return;
   const dt = Math.min(0.05, (ts - lastZoomTs) / 1000); lastZoomTs = ts;
-  const a = 1 - Math.exp(-dt / 0.06);
+  const a = 1 - Math.exp(-dt / 0.09);
   let z = Math.exp(Math.log(state.zoom) + (Math.log(zoomWant) - Math.log(state.zoom)) * a);
   if (Math.abs(Math.log(z / zoomWant)) < 0.004) z = zoomWant;
-  if (hw) { state.zoom = z; newVideoFrame = true; if (ts - lastHwSend > 90 || z === zoomWant) { lastHwSend = ts; applyHwZoom(z, dialOn || pinch ? 1.15 : 1); } }
+  if (hw) { state.zoom = z; if (ts - lastHwSend > 40 || z === zoomWant) { lastHwSend = ts; applyHwZoom(z); } } // 硬件变焦更细更频繁地下发
   else { // 只在当前镜头内做数码变焦，松手后再决定要不要换镜头
     const base = state.lens === 'ultra' ? 0.5 : state.lens === 'tele' ? teleX : 1;
     state.dzoom = Math.max(1, z / base); state.zoom = base * state.dzoom;
@@ -513,7 +513,7 @@ let hwPending = null, hwBusy = false;
 // 记下"画面里实际已经生效的硬件倍数"，和目标倍数之间的差用数码裁剪每帧补上，看起来就是连续的。
 // 拖动时硬件故意比目标少放大一点（留出余量），往回缩时也有数码可补；松手后再精确对齐。
 let hwApplied = 1, hwAppliedNext = null, hwAppliedWait = 0;
-function hwDigital() { return hw ? Math.max(1, state.zoom / (hwApplied / hw.scale)) : state.dzoom; }
+function hwDigital() { return hw ? Math.max(1, state.zoom / (hw.max / hw.scale)) : state.dzoom; } // 只有超过硬件上限的部分才用数码（之前的'数码补帧'和硬件生效时间对不上，反而更跳，已撤掉）
 function applyHwZoom(z, lead) {
   // 显示倍数 → 硬件变焦值（按 hw.scale 换算）
   const want = Math.max(hw.min, Math.min(hw.max, (z / (lead || 1)) * hw.scale));
