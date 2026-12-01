@@ -283,8 +283,9 @@ function renderLenses() {
   for (const z of stops) if (state.zoom >= z - 0.01) active = z;
   for (const b of el.children) {
     const z = +b.dataset.z, on = z === active;
-    b.setAttribute('aria-pressed', String(on));
-    b.textContent = on ? fmtZ(state.zoom) + '×' : (z < 1 ? '.5' : String(z));
+    if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
+    const txt = on ? fmtZ(state.zoom) + '×' : (z < 1 ? '.5' : String(z));
+    if (b.textContent !== txt) b.textContent = txt;
   }
   drawDial();
 }
@@ -294,23 +295,28 @@ let zoomAnim = 0;
 function animateZoom(to) {
   to = Math.max(minZoom(), Math.min(MAX_ZOOM, to));
   if (!hw) return setZoom(to); // 不支持硬件变焦时换镜头要重开相机，没法做动画
-  cancelAnimationFrame(zoomAnim);
-  const from = state.zoom, t0 = performance.now();
-  const step = (now) => {
-    const k = Math.min(1, (now - t0) / 260), e = 1 - Math.pow(1 - k, 3);
-    state.zoom = from * Math.pow(to / from, e); applyHwZoom(state.zoom); renderLenses();
-    if (k < 1) zoomAnim = requestAnimationFrame(step);
-  };
-  zoomAnim = requestAnimationFrame(step);
+  liveZoom(to);
 }
+// 拖动 / 双指时：手指只更新"想要的倍数"，由一个 rAF 循环平滑追过去，
+// 硬件变焦最多每 90ms 下发一次（每次下发都会让相机管线停顿一下），转盘每帧只画一次
+let zoomWant = null, zoomLoop = 0, lastHwSend = 0, lastZoomTs = 0;
 function liveZoom(z) {
-  z = Math.max(minZoom(), Math.min(MAX_ZOOM, z));
-  if (hw) { state.zoom = z; applyHwZoom(z); }
+  zoomWant = Math.max(minZoom(), Math.min(MAX_ZOOM, z));
+  if (!zoomLoop) { lastZoomTs = performance.now(); zoomLoop = requestAnimationFrame(zoomTick); }
+}
+function zoomTick(ts) {
+  zoomLoop = 0; if (zoomWant == null) return;
+  const dt = Math.min(0.05, (ts - lastZoomTs) / 1000); lastZoomTs = ts;
+  const a = 1 - Math.exp(-dt / 0.06);
+  let z = Math.exp(Math.log(state.zoom) + (Math.log(zoomWant) - Math.log(state.zoom)) * a);
+  if (Math.abs(Math.log(z / zoomWant)) < 0.004) z = zoomWant;
+  if (hw) { state.zoom = z; if (ts - lastHwSend > 90 || z === zoomWant) { lastHwSend = ts; applyHwZoom(z); } }
   else { // 只在当前镜头内做数码变焦，松手后再决定要不要换镜头
     const base = state.lens === 'ultra' ? 0.5 : state.lens === 'tele' ? teleX : 1;
     state.dzoom = Math.max(1, z / base); state.zoom = base * state.dzoom;
   }
   renderLenses();
+  if (z !== zoomWant) zoomLoop = requestAnimationFrame(zoomTick); else zoomWant = null;
 }
 
 // 变焦转盘：按住倍数按钮左右拖，或双指缩放时出现
