@@ -533,6 +533,13 @@ function openTool(name) {
   document.querySelectorAll('.tool[data-tool]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.tool === open)));
   $('btnFilter').setAttribute('aria-expanded', String(open === 'filter'));
 }
+// 构图：点一下直接切换 AI 自动 → 三分法 → 居中 → 关，不弹出调节条
+function cycleMode() {
+  const order = ['auto', 'thirds', 'center', 'off'], next = order[(order.indexOf(state.mode) + 1) % order.length];
+  document.querySelector(`.modes button[data-mode="${next}"]`).click();
+  toast(t({ auto: 'modeAuto', thirds: 'modeThirds', center: 'modeCenter', off: 'modeOff' }[next]));
+  if (!$('toolPanel').hidden) openTool('');
+}
 function syncFilterDot() { try { const c = $('filterDot').getContext('2d'), sw = $('filters').children[state.preset].firstChild; c.clearRect(0, 0, 100, 100); c.drawImage(sw, 0, 0, 100, 100); } catch (e) {} }
 let countdown = null;
 function shoot() {
@@ -602,7 +609,7 @@ addEventListener('resize', () => { requestAnimationFrame(() => { applyOri(); lay
 // ---------- 横拿手机 ----------
 // 用重力判断手机朝向：ori = 0 竖拿，90 = 向左横（左边朝下），-90 = 向右横。
 // 页面本身保持竖屏（和系统相机一样），只把按钮、提示转过来，拍出的照片自动转成横向
-let ori = 0, oriCand = 0, oriSince = 0, gSign = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? -1 : 1, gVotes = 0;
+let ori = 0, oriCand = 0, oriSince = 0, gSign = 1, gVotes = 0, gTally = 0;
 const pageLandscape = () => innerWidth > innerHeight;
 function placeHud() {
   const h = $('hud'); if (!box) return;
@@ -616,11 +623,12 @@ function applyOri() {
 }
 function trackOri(g) {
   // 开头几次读数里竖拿手机时 y 轴的符号，用来校准不同浏览器的重力方向
-  if (gVotes < 15 && Math.abs(g.y) > 8 && Math.abs(g.x) < 2.5) { gVotes++; if (gVotes === 15) gSign = Math.sign(g.y); }
+  // 只要 y 轴明显占主导就投票（拿着手机微微后仰也算），多数决定符号
+  if (gVotes < 30 && Math.abs(g.y) > 4 && Math.abs(g.y) > 2 * Math.abs(g.x)) { gVotes++; gTally += Math.sign(g.y); if (gVotes >= 8) gSign = gTally >= 0 ? 1 : -1; }
   if (Math.abs(g.z) > 8) return; // 平放时保持原来的朝向
   const a = Math.atan2(g.x * gSign, g.y * gSign) * 180 / Math.PI;
   let c = oriCand;
-  if (Math.abs(a) < 35) c = 0; else if (Math.abs(a - 90) < 35) c = 90; else if (Math.abs(a + 90) < 35) c = -90;
+  if (Math.abs(a) < 35 || Math.abs(a) > 145) c = 0; else if (Math.abs(a - 90) < 35) c = 90; else if (Math.abs(a + 90) < 35) c = -90;
   const now = performance.now();
   if (c !== oriCand) { oriCand = c; oriSince = now; }
   if (c !== ori && now - oriSince > 250) { ori = c; applyOri(); if (plan) { plan = null; fgoal = null; } }
@@ -673,14 +681,34 @@ function killWorker() { for (const done of stillWaiters.values()) done([]); stil
 function workerFailed(msg) {
   console.warn('AI 识别出错', msg);
   loadErr = String(msg || '').slice(0, 40);
+  if (!mainThreadAI && /document|OffscreenCanvas|importScripts/i.test(String(msg))) { mainThreadAI = true; loadTries = 0; }
   killWorker(); aiOk = false; aiFaces = []; aiObjs = [];
   if (loadTries < 4) { engineKey = 'engLoading'; showEngine(); $('engine').hidden = false; setTimeout(loadModels, 1500 * loadTries); }
   else { engineKey = 'engSal'; showEngine(); $('engine').hidden = false; }
 }
+// 有些 App 内置浏览器（比如 Instagram 里打开）的后台线程缺功能，MediaPipe 会报 "document" 错误：
+// 这时把同一份识别代码放到主线程跑，接口和后台线程一样
+let mainThreadAI = false;
+function makeMainThreadWorker() {
+  const fake = { onmessage: null, onerror: null, terminate() { fake.dead = true; } };
+  const base = new URL('./detect-worker.js', location.href).href;
+  const scope = { location: { href: base } };
+  const post = (m) => { if (!fake.dead && fake.onmessage) setTimeout(() => fake.onmessage({ data: m }), 0); };
+  // 识别代码里的 self / postMessage / importScripts 换成主线程版本；MediaPipe 本身照常在主线程（有 document）里加载
+  function importS(url) {
+    const x = new XMLHttpRequest(); x.open('GET', new URL(url, base).href, false); x.send();
+    const mod = { exports: scope.exports }; new Function('exports', 'module', x.responseText)(mod.exports, mod);
+    Object.assign(scope.exports, mod.exports);
+  }
+  fetch(base).then((r) => r.text()).then((code) => { new Function('self', 'postMessage', 'importScripts', code)(scope, post, importS); })
+    .catch((e) => fake.onerror && fake.onerror({ message: String(e) }));
+  fake.postMessage = (m) => { if (fake.dead) return; setTimeout(() => { try { scope.onmessage && scope.onmessage({ data: m }); } catch (e) { post({ type: 'error', message: String(e) }); } }, 0); };
+  return fake;
+}
 function loadModels() {
   if (worker) return;
   loadTries++;
-  try { worker = new Worker('./detect-worker.js'); } catch (e) { workerFailed(e.message); return; }
+  try { worker = mainThreadAI ? makeMainThreadWorker() : new Worker('./detect-worker.js'); } catch (e) { workerFailed(e.message); return; }
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'ready') {
@@ -1496,7 +1524,7 @@ function buildUI() {
   $('revPrev').onclick = () => openReview(Math.max(0, galIdx - 1));
   $('revNext').onclick = () => openReview(Math.min(gallery.length - 1, galIdx + 1));
   $('btnImport').onclick = () => $('fileImport').click();
-  document.querySelectorAll('.tool[data-tool]').forEach((b) => (b.onclick = () => openTool(b.dataset.tool)));
+  document.querySelectorAll('.tool[data-tool]').forEach((b) => (b.onclick = () => (b.dataset.tool === 'mode' ? cycleMode() : openTool(b.dataset.tool))));
   $('btnFilter').onclick = () => { openTool('filter'); setTimeout(updateSwatches, 50); };
   $('evSlider').oninput = (e) => { state.ev = +e.target.value; newVideoFrame = true; showEv(); };
   $('wbSlider').oninput = (e) => { state.wb = +e.target.value; newVideoFrame = true; syncTools(); };
