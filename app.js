@@ -210,8 +210,8 @@ const video = document.createElement('video');
 video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
 let stream = null, view = null;
 let lenses = {}, teleX = 5, torchOK = false;
-// 取景用 1920×1440（4:3，和照片传感器比例一致，视野完整）；拍照时临时切到 4032×3024 取一张高清帧
-const PREVIEW_RES = { width: { ideal: 1920 }, height: { ideal: 1440 } };
+// 取景用 1280×960（4:3，和照片传感器比例一致，流畅优先）；拍照时临时切到 4032×3024 取一张高清帧
+const PREVIEW_RES = { width: { ideal: 1280 }, height: { ideal: 960 } }; // 取景流畅优先
 const PHOTO_RES = { width: { ideal: 4032 }, height: { ideal: 3024 } };
 // hw：用系统的多镜头虚拟相机 + 硬件变焦时，切换镜头是平滑的，不用重开相机
 let hw = null; // { min, max, ultra }，ultra 表示变焦 1.0 对应超广角
@@ -452,7 +452,7 @@ function layout() {
   for (const c of [viewCv, ov]) {
     Object.assign(c.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
     // 取景画面不需要超过 1.5 倍像素，也不超过相机本身的分辨率
-    const d = c === viewCv ? Math.max(1, Math.min(3, window.devicePixelRatio || 1, vw / box.w)) : dpr;
+    const d = c === viewCv ? Math.max(1, Math.min(2, window.devicePixelRatio || 1, vw / box.w)) : dpr;
     c.width = Math.round(box.w * d); c.height = Math.round(box.h * d);
   }
 }
@@ -907,6 +907,9 @@ async function restorePreview(changed) {
   if (!changed) return;
   const track = stream.getVideoTracks()[0];
   try { await track.applyConstraints({ ...PREVIEW_RES }); } catch (e) {}
+  await nextVideoFrame(); await nextVideoFrame();
+  // 如果相机没降回取景分辨率（会一直很卡），就重新打开相机
+  if (video.videoWidth * video.videoHeight > 1600 * 1200) { try { await openCamera(); } catch (e) {} return; }
   if (hw) applyHwZoom(state.zoom);
   if (state.flash === 'torch') setTorch(true);
   layout();
