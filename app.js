@@ -13,7 +13,7 @@ const I18N = {
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存', edEdit: '编辑', edAdj: '调整', edCrop: '裁剪', edCancel: '取消', edReset: '重置', edDone: '完成', edRotate: '旋转 90°', edOrig: '原始', edHold: '按住图片看修改前', edSaving: '正在生成…',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
-    p0: '原片',
+    p0: '原片', p1: '曼哈顿',
     highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', halation: '光晕', aberration: '色散', film: '胶片曲线', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
@@ -38,7 +38,7 @@ const I18N = {
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both', edEdit: 'Edit', edAdj: 'Adjust', edCrop: 'Crop', edCancel: 'Cancel', edReset: 'Reset', edDone: 'Done', edRotate: 'Rotate 90°', edOrig: 'Original', edHold: 'Press and hold the photo to see the before', edSaving: 'Saving…',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
-    p0: 'Natural',
+    p0: 'Natural', p1: 'Manhattan',
     highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', halation: 'Halation', aberration: 'Fringing', film: 'Film curve', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
@@ -108,6 +108,8 @@ const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
 const PRESETS = [
   // 原片：偏自然真实，不加任何风格（只有所有画面共用的轻微校准）
   { p: {} },
+  // 曼哈顿：城市冷调。阴影偏青蓝、高光留一点暖，略降饱和、加对比、压高光，像阴天的街道和玻璃楼
+  { p: { exposure: -0.03, contrast: 1.14, saturation: 0.82, temp: -0.22, tint: -0.06, highlights: -0.18, shadows: -0.06, fade: 0.08, vignette: 0.18, sharpness: 0.15, split: [0.08, 0.32, 0.42, 1.0, 0.86, 0.68, 0.32] } },
   // 2026-12-01 用户要求删掉其他滤镜，之后按要求一个一个加：新滤镜在这里加一行 { p: {...} }，并在 I18N 里加 p1、p2… 的中英文名
 
 ];
