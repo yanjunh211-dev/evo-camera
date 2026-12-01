@@ -13,7 +13,7 @@ const I18N = {
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存', edEdit: '编辑', edAdj: '调整', edCrop: '裁剪', edCancel: '取消', edReset: '重置', edDone: '完成', edRotate: '旋转 90°', edOrig: '原始', edHold: '按住图片看修改前', edSaving: '正在生成…',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
-    p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁', p8: '蜂蜜', p9: '抹茶', p10: '暮紫', p11: '极地', p12: '樱粉', p13: '夜墨', p14: '九零', p15: '余烬', p16: '晨雾', p17: '霓虹', p18: '旧照', p19: '金调', p20: '银盐', p21: '海盐',
+    p0: '原片',
     highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', halation: '光晕', aberration: '色散', film: '胶片曲线', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
@@ -38,7 +38,7 @@ const I18N = {
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both', edEdit: 'Edit', edAdj: 'Adjust', edCrop: 'Crop', edCancel: 'Cancel', edReset: 'Reset', edDone: 'Done', edRotate: 'Rotate 90°', edOrig: 'Original', edHold: 'Press and hold the photo to see the before', edSaving: 'Saving…',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
-    p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid', p8: 'Honey', p9: 'Matcha', p10: 'Dusk', p11: 'Polar', p12: 'Rosé', p13: 'Noir', p14: 'Nineties', p15: 'Ember', p16: 'Mist', p17: 'Neon', p18: 'Keepsake', p19: 'Gilded', p20: 'Silver', p21: 'Sea Salt',
+    p0: 'Natural',
     highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', halation: 'Halation', aberration: 'Fringing', film: 'Film curve', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
@@ -108,32 +108,8 @@ const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
 const PRESETS = [
   // 原片：偏自然真实，不加任何风格（只有所有画面共用的轻微校准）
   { p: {} },
-  { p: { exposure: 0.1, contrast: 1.05, saturation: 1.1, temp: 0.45, fade: 0.1, vignette: 0.25 } },
-  { p: { contrast: 1.12, saturation: 1.15, temp: 0.15, tint: -0.25, vignette: 0.2, split: [0.0, 0.35, 0.45, 1.0, 0.6, 0.3, 0.35] } },
-  { p: { exposure: 0.15, contrast: 0.85, saturation: 0.7, fade: 0.55, temp: -0.05, highlights: -0.2 } },
-  { p: { contrast: 1.08, saturation: 0.9, temp: 0.25, tint: 0.1, fade: 0.3, grain: 0.45, vignette: 0.35, halation: 0.35, film: 0.7, split: [0.15, 0.3, 0.3, 1.0, 0.85, 0.6, 0.25] } },
-  { p: { exposure: -0.05, contrast: 1.05, saturation: 0.95, temp: -0.5, vignette: 0.2 } },
-  { p: { contrast: 1.3, saturation: 0, grain: 0.3, vignette: 0.3 } },
-  { p: { contrast: 1.15, saturation: 1.45, vignette: 0.15, sharpness: 0.3 } },
-  { p: { exposure: 0.05, contrast: 1.05, saturation: 1.05, temp: 0.35, fade: 0.15, shadows: 0.15, split: [0.45, 0.25, 0.1, 1.0, 0.9, 0.7, 0.4] } },
-  { p: { exposure: 0.1, contrast: 0.92, saturation: 0.85, temp: -0.05, tint: 0.35, fade: 0.25, split: [0.1, 0.35, 0.25, 0.9, 1.0, 0.8, 0.3] } },
-  { p: { contrast: 1.05, saturation: 1.1, temp: 0.1, tint: -0.35, vignette: 0.3, split: [0.2, 0.15, 0.5, 1.0, 0.6, 0.65, 0.45] } },
-  { p: { exposure: 0.25, contrast: 0.9, saturation: 0.75, temp: -0.35, highlights: 0.1, shadows: 0.2 } },
-  { p: { exposure: 0.15, contrast: 0.9, saturation: 0.9, tint: -0.22, fade: 0.3, split: [0.4, 0.25, 0.35, 1.0, 0.8, 0.85, 0.35] } },
-  { p: { contrast: 1.45, saturation: 0, shadows: -0.3, grain: 0.4, vignette: 0.5, sharpness: 0.25 } },
-  { p: { contrast: 1.0, saturation: 1.15, temp: 0.2, fade: 0.35, grain: 0.5, leak: 0.4, vignette: 0.3, halation: 0.3, aberration: 0.35, film: 0.5 }, date: true },
-  { p: { contrast: 1.2, saturation: 1.1, temp: 0.4, shadows: -0.1, leak: 0.6, vignette: 0.4, halation: 0.5, film: 0.6, split: [0.35, 0.1, 0.05, 1.0, 0.75, 0.45, 0.3] } },
-  { p: { exposure: 0.1, contrast: 0.85, saturation: 0.35, temp: -0.15, fade: 0.4, grain: 0.2 } },
-  // 霓虹：夜景，青品分离 + 强光晕
-  { p: { exposure: 0.05, contrast: 1.15, saturation: 1.2, temp: -0.2, tint: -0.2, halation: 0.75, aberration: 0.3, film: 0.5, vignette: 0.3, split: [0.0, 0.35, 0.5, 1.0, 0.45, 0.75, 0.45] } },
-  // 旧照：褪色的老相纸
-  { p: { exposure: 0.1, contrast: 0.88, saturation: 0.7, temp: 0.35, tint: 0.1, fade: 0.6, grain: 0.4, vignette: 0.45, film: 0.8, aberration: 0.2, split: [0.35, 0.3, 0.2, 1.0, 0.92, 0.75, 0.35] } },
-  // 金调：暖色胶片，高光发金
-  { p: { exposure: 0.05, contrast: 1.08, saturation: 1.05, temp: 0.5, shadows: 0.1, halation: 0.45, grain: 0.3, film: 0.85, vignette: 0.25, split: [0.3, 0.2, 0.15, 1.0, 0.8, 0.4, 0.4] } },
-  // 银盐：黑白胶片，粗颗粒 + 柔和肩部
-  { p: { contrast: 1.2, saturation: 0, grain: 0.6, film: 1, halation: 0.25, vignette: 0.35, sharpness: 0.2 } },
-  // 海盐：清透的冷调胶片
-  { p: { exposure: 0.15, contrast: 0.95, saturation: 0.85, temp: -0.3, tint: -0.1, fade: 0.2, grain: 0.25, film: 0.7, halation: 0.2, split: [0.1, 0.3, 0.35, 0.95, 1.0, 1.0, 0.3] } },
+  // 2026-12-01 用户要求删掉其他滤镜，之后按要求一个一个加：新滤镜在这里加一行 { p: {...} }，并在 I18N 里加 p1、p2… 的中英文名
+
 ];
 const state = {
   params: Object.fromEntries(PARAMS.map((p) => [p.key, p.def])),
