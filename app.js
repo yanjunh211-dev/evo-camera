@@ -13,7 +13,7 @@ const I18N = {
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存', edEdit: '编辑', edAdj: '调整', edCrop: '裁剪', edCancel: '取消', edReset: '重置', edDone: '完成', edRotate: '旋转 90°', edOrig: '原始', edHold: '按住图片看修改前', edSaving: '正在生成…',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
-    p0: '原片', p1: '曼哈顿',
+    p0: '原片',
     highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', halation: '光晕', aberration: '色散', film: '胶片曲线', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
@@ -38,7 +38,7 @@ const I18N = {
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both', edEdit: 'Edit', edAdj: 'Adjust', edCrop: 'Crop', edCancel: 'Cancel', edReset: 'Reset', edDone: 'Done', edRotate: 'Rotate 90°', edOrig: 'Original', edHold: 'Press and hold the photo to see the before', edSaving: 'Saving…',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
-    p0: 'Natural', p1: 'Manhattan',
+    p0: 'Natural',
     highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', halation: 'Halation', aberration: 'Fringing', film: 'Film curve', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
@@ -107,9 +107,7 @@ const PARAMS = [
 const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
 const PRESETS = [
   // 原片：偏自然真实，不加任何风格（只有所有画面共用的轻微校准）
-  { p: { sharpness: 0.35 } }, // 原片带一点锐化：和苹果原片比我们偏软
-  // 曼哈顿 v5（2026-12-01 按用户给的参考图重拟合）：柔和低反差、暗部不死黑、颜色淡雅偏奶油暖、高光像褪色胶片
-  { p: {}, lut: {"M":[[0.9491,0.1841,-0.2078],[0.0854,1.0005,-0.103],[0.0872,0.1366,0.8821]],"C":[[0.0705,0.1442,0.2334,0.319,0.407,0.5451,0.6655,0.7671,0.8285],[0.0917,0.1548,0.229,0.3038,0.3921,0.4967,0.5937,0.7081,0.8624],[0.0835,0.1522,0.2208,0.2923,0.3656,0.4387,0.5127,0.6038,0.7746]]} },
+  { p: { sharpness: 0.25 } }, // 原片带一点锐化：和苹果原片比我们偏软
   // 2026-12-01 用户要求删掉其他滤镜，之后按要求一个一个加：新滤镜在这里加一行 { p: {...} }，并在 I18N 里加 p1、p2… 的中英文名
 
 ];
@@ -130,7 +128,7 @@ void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
 uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
-uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform vec3 qi[9], qo[9]; uniform float qon; uniform mat3 lm; uniform vec3 lc[9]; uniform float lon; uniform vec3 bcv[9]; uniform float splitA;
+uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform vec3 qi[9], qo[9]; uniform float qon; uniform mat3 lm; uniform vec3 lc[9]; uniform float lon; uniform sampler2D ltex; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
@@ -152,12 +150,17 @@ void main(){
   }
   // 色彩校准：网页拿到的相机画面偏灰偏淡，按 iPhone 原相机的成片拉黑位、提高光、加饱和
   if (base > 0.0) {
-    // 2026-12-01 重做：之前一层层叠加的调整越调越暗、越灰（用户：不够透亮、颜色不准）。
-    // 现在只留一条明暗曲线（按同一场景"我们 vs 苹果原相机"的亮度分布拟合）+ 饱和度，白平衡交给自动白平衡
-    vec3 bz = clamp(c, 0.0, 1.0) * 8.0, by = bcv[0];
-    for (int i = 0; i < 8; i++) by += (bcv[i+1] - bcv[i]) * clamp(bz - float(i), 0.0, 1.0);
-    float bl = dot(by, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(bl), by, 1.08); // 苹果原片颜色比我们浓约 20%，这里补一部分
+    // 原片（2026-12-01 第三次重做，模仿苹果原相机）：苹果的通透感主要来自"局部影调"——
+    // 暗的区域整体提亮、亮的区域整体压住，但每个区域里的细节反差保留，所以暗处看得清、亮处不发白、画面又很实。
+    // ltex 是整帧缩到 64×48 的小图（双线性放大后就是每个位置周围的平均亮度）
+    float Ll = dot(texture2D(ltex, tuv).rgb, vec3(0.299, 0.587, 0.114));
+    c *= clamp(pow(0.5 / max(Ll, 0.03), 0.2), 0.75, 1.9);
+    c = pow(max(c, 0.0), vec3(1.3));          // 整体影调压实
+    c = c / (1.0 + max(c - 0.8, 0.0));         // 高光柔和滚降，不死白
+    c = clamp((clamp(c, 0.0, 1.0) - 0.5) * 1.24 + 0.5, 0.0, 1.0); // 反差
+    c = c * 0.97 + 0.03;                       // 黑位留一点，不死黑
+    float bl = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(bl), c, 1.1);                 // 颜色稍浓一点，接近苹果
     o = clamp(c, 0.0, 1.0);
   }
   // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
@@ -230,9 +233,6 @@ void main(){
 // 拍照前后各取一小块画面算平均色，按比例校回来，保证拍出来和取景看到的一样
 // 成片对齐取景：拍照前先把取景画面按同样设置渲染一张小图量出颜色/对比，
 // 高清成片渲染后再量一次，用每个通道的"平均+反差"把成片映射回取景的样子（iPhone 高清帧自带的偏暖、加对比都被抵消）
-// 原片基础曲线（9 个节点 × RGB），2026-12-01 按用户同场景对比图拟合到接近苹果原相机
-// 三个通道用同一条曲线：之前每个通道各一条时红色被压得比绿多，室内照片发绿（2026-12-01 用户反馈）
-const BASE_CURVE = new Float32Array([0, 0, 0, 0.06, 0.06, 0.06, 0.13, 0.13, 0.13, 0.215, 0.215, 0.215, 0.36, 0.36, 0.36, 0.54, 0.54, 0.54, 0.665, 0.665, 0.665, 0.835, 0.835, 0.835, 0.975, 0.975, 0.975]); // 通透：黑位更实、亮部更亮一点（2026-12-01 用户要求更通透清晰）
 const QS = [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98];
 let outMap = null, statGL = null;
 const statCv2 = document.createElement('canvas'); statCv2.width = 96; statCv2.height = 72;
@@ -293,7 +293,7 @@ function autoWB(ts) {
   newVideoFrame = true;
 }
 // 除了颜色，高清帧的对比度和饱和度也和取景不同：一起学，取景按 [对比, 饱和] 校正
-let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook4')); if (Array.isArray(v) && v.length === 2) return fixLook(v); } catch (e) {} return [1.0, 1.03]; })();
+let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook4')); if (Array.isArray(v) && v.length === 2) return fixLook(v); } catch (e) {} return [1.0, 1.0]; })();
 const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
 const meanCtx = meanCv.getContext('2d', { willReadFrequently: true });
 function frameMean() {
@@ -321,7 +321,13 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'qon', 'lon', 'lm', 'bcv']) u[n] = gl.getUniformLocation(prog, n);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'qon', 'lon', 'lm', 'ltex']) u[n] = gl.getUniformLocation(prog, n);
+  // 局部亮度小图：每次绘制前把源画面缩到 64×48，传到第 1 号纹理
+  const lcv = document.createElement('canvas'); lcv.width = 64; lcv.height = 48; const lctx = lcv.getContext('2d');
+  const ltexO = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ltexO);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128]));
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
   u.lc = gl.getUniformLocation(prog, 'lc'); u.qi = gl.getUniformLocation(prog, 'qi'); u.qo = gl.getUniformLocation(prog, 'qo');
   return {
     canvas, draw(src, w, h, mirror, crop, params, strength, base) {
@@ -338,7 +344,8 @@ function makeGL(canvas, preserve) {
       gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       const LT = P.lut; gl.uniform1f(u.lon, LT ? 1 : 0); if (LT) { gl.uniformMatrix3fv(u.lm, false, LT.mt || (LT.mt = new Float32Array([0, 1, 2].flatMap((c) => [0, 1, 2].map((r) => LT.M[r][c]))))); gl.uniform3fv(u.lc, LT.ct || (LT.ct = new Float32Array([...Array(9)].flatMap((_, k) => [0, 1, 2].map((ch) => LT.C[ch][k]))))); }
-      gl.uniform3fv(u.bcv, BASE_CURVE);
+      if (base ?? !params) { try { lctx.drawImage(src, 0, 0, 64, 48); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ltexO); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, lcv); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); } catch (e) {} }
+      gl.uniform1i(u.ltex, 1);
       gl.uniform1f(u.qon, outMap ? 1 : 0); if (outMap) { gl.uniform3fv(u.qi, outMap.qi); gl.uniform3fv(u.qo, outMap.qo); }
       gl.uniform1f(u.seed, capturing ? 3.7 : (performance.now() % 1000) / 100);
       gl.uniform2f(u.res, w, h); gl.uniform1f(u.mirror, mirror ? 1 : 0);
