@@ -265,7 +265,7 @@ video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true
 let stream = null, view = null;
 let lenses = {}, teleX = 5, torchOK = false;
 // 取景用 1280×960（4:3，和照片传感器比例一致，流畅优先）；拍照时临时切到 4032×3024 取一张高清帧
-// 取景要用 iPhone 原生的 4:3 格式（1920×1440）：1280×960 不是原生格式，系统会从 16:9 画面里再裁成 4:3，视角比原相机窄一截
+// 取景 1920×1440 原生 4:3 高清（用户要求不降分辨率）；流畅靠减轻 AI 计算、变焦时暂停识别来保证
 const PREVIEW_RES = { width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } };
 const PHOTO_RES = { width: { ideal: 4032 }, height: { ideal: 3024 } };
 // hw：用系统的多镜头虚拟相机 + 硬件变焦时，切换镜头是平滑的，不用重开相机
@@ -682,7 +682,7 @@ async function enableMotion() {
 
 // ---------- 主体识别 ----------
 // AI 模型在后台线程（detect-worker.js）里跑；主线程只负责把缩小的画面送过去
-let worker = null, workerReady = false, workerBusy = false, detInterval = 120, lastSent = 0, frameId = 0;
+let bitmapResize = null, worker = null, workerReady = false, workerBusy = false, detInterval = 120, lastSent = 0, frameId = 0;
 let aiFaces = [], aiObjs = []; // worker 最近的识别候选（视频归一化坐标，未镜像）
 let aiOk = false; // AI 模型可用
 const stillWaiters = new Map();
@@ -752,9 +752,14 @@ async function sendFrame(ts) {
   try {
     const r = srcRect(), k = 512 / Math.max(r.sw, r.sh);
     const w = Math.round(r.sw * k), h = Math.round(r.sh * k);
-    if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
-    detCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h);
-    const bitmap = await createImageBitmap(detCv);
+    let bitmap = null;
+    // 能直接让浏览器裁剪缩小就不经过画布（省一次主线程绘制）
+    if (bitmapResize !== false) { try { bitmap = await createImageBitmap(video, r.sx, r.sy, r.sw, r.sh, { resizeWidth: w, resizeHeight: h, resizeQuality: 'low' }); bitmapResize = bitmap.width === w; if (!bitmapResize) { bitmap.close(); bitmap = null; } } catch (e) { bitmapResize = false; } }
+    if (!bitmap) {
+      if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
+      detCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h);
+      bitmap = await createImageBitmap(detCv);
+    }
     worker.postMessage({ type: 'frame', id: ++frameId, bitmap, hasFace: aiFaces.length > 0 }, [bitmap]);
   } catch (e) { workerBusy = false; }
 }
@@ -978,15 +983,17 @@ function frame(ts) {
   let drew = false;
   if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; drew = true; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
   const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
-  if (aiOn) sendFrame(ts);
-  if (aiOn && ts - lastDet > 60 && ts > reframeUntil) {
+  if (aiOn && zoomWant == null && !dialOn) sendFrame(ts);
+  const zooming = zoomWant != null || dialOn; // 变焦时暂停 AI 计算，让转盘跟手
+  if (aiOn && !zooming && ts - lastDet > 100 && ts > reframeUntil) {
     lastDet = ts; const s = detect(ts);
     if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 8) subject = null;
     updatePlan(ts);
   }
   if (!aiOn) { if (plan || afBase != null) resetFrame(state.cap !== 'video'); subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; }
-  if (state.histo && drew && ts - lastHisto > 250) { lastHisto = ts; drawHisto(); }
-  if (ts - lastOverlay > 15) { lastOverlay = ts; drawOverlay(ts); } // ProMotion 120Hz 下也只画 60 帧
+  if (state.histo && drew && !zooming && ts - lastHisto > 250) { lastHisto = ts; drawHisto(); }
+  // 提示层：AI 构图开着时 30 帧就够顺（框本身是缓动的），关着时只在必要时画；变焦时让出时间给转盘
+  if (ts - lastOverlay > (zooming ? 66 : aiOn ? 32 : 50)) { lastOverlay = ts; drawOverlay(ts); }
 }
 let lastOverlay = 0, lastHisto = 0;
 // 直方图：从取景画面缩到 64×48 统计亮度（滤镜后的效果，画在右上角）
