@@ -239,9 +239,13 @@ void main(){
 let drawGain = null;
 // 取景校色：iPhone 拍高清帧时系统处理出来的颜色（更暖、更浓）和取景画面不同，用户要以成片为准。
 // 每拍一张，就用"高清帧平均色 / 取景平均色"更新这个比例并记住，取景按它校色，成片保持原样
-let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain2')); if (Array.isArray(v) && v.length === 3) return v; } catch (e) {} return [1.05, 0.99, 0.9]; })();
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+// 学到的值都限制在小范围内，防止一次拍偏（手指挡镜头、换场景、曝光没稳）把取景带歪
+const fixGain = (v) => v.map((g) => clampN(+g || 1, 0.9, 1.12));
+const fixLook = (v) => [clampN(+v[0] || 1, 0.94, 1.12), clampN(+v[1] || 1, 0.95, 1.25)];
+let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain3')); if (Array.isArray(v) && v.length === 3) return fixGain(v); } catch (e) {} return [1.03, 1.0, 0.96]; })();
 // 除了颜色，高清帧的对比度和饱和度也和取景不同：一起学，取景按 [对比, 饱和] 校正
-let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook')); if (Array.isArray(v) && v.length === 2) return v; } catch (e) {} return [1.08, 1.2]; })();
+let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook3')); if (Array.isArray(v) && v.length === 2) return fixLook(v); } catch (e) {} return [1.05, 1.12]; })();
 const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
 const meanCtx = meanCv.getContext('2d', { willReadFrequently: true });
 function frameMean() {
@@ -253,7 +257,7 @@ function frameMean() {
       m[0] += r; m[1] += g; m[2] += b; l1 += l; l2 += l * l; sat += mx ? (mx - mn) / mx : 0;
     }
     const lm = l1 / n, out = m.map((v) => v / n + 1);
-    out.lstd = Math.sqrt(Math.max(1, l2 / n - lm * lm)); out.sat = sat / n + 0.01;
+    out.lstd = Math.sqrt(Math.max(1, l2 / n - lm * lm)); out.lm = lm + 1; out.sat = sat / n + 0.01;
     return out;
   } catch (e) { return null; }
 }
@@ -1292,11 +1296,15 @@ async function capture() {
   const changed = await grabHQ();
   const post = changed ? frameMean() : null;
   drawGain = changed ? [1, 1, 1] : null; // 高清帧不校色（以成片为准）；没切高清时成片就用取景同样的校色，保证一致
-  if (pre && post) {
-    previewGain = previewGain.map((g, i) => g * 0.4 + Math.max(0.7, Math.min(1.45, post[i] / pre[i])) * 0.6);
-    const con = Math.max(0.7, Math.min(1.5, post.lstd / pre.lstd)), sat = Math.max(0.7, Math.min(1.8, post.sat / pre.sat));
-    previewLook = [previewLook[0] * 0.4 + con * 0.6, previewLook[1] * 0.4 + sat * 0.6];
-    try { localStorage.setItem('evo.pgain2', JSON.stringify(previewGain)); localStorage.setItem('evo.plook', JSON.stringify(previewLook)); } catch (e) {}
+  // 只在画面稳定、可信时才学：太暗、几乎没细节（手指挡住）、前后亮度差太多（换了场景或曝光没稳）都跳过
+  const bri = pre && post ? post.lm / pre.lm : 0;
+  if (pre && post && pre.lm > 30 && pre.lstd > 12 && bri > 0.8 && bri < 1.25 && post.map((v, i) => v / pre[i]).every((r) => r > 0.75 && r < 1.33)) {
+    const k = 0.25; // 每次只挪一点，慢慢靠近成片
+    previewGain = fixGain(previewGain.map((g, i) => g * (1 - k) + (post[i] / pre[i]) * k));
+    // 对比用"相对对比"（标准差/平均亮度），避免把亮度变化算成两遍
+    const con = (post.lstd / post.lm) / (pre.lstd / pre.lm), sat = post.sat / pre.sat;
+    previewLook = fixLook([previewLook[0] * (1 - k) + con * k, previewLook[1] * (1 - k) + sat * k]);
+    try { localStorage.setItem('evo.pgain3', JSON.stringify(previewGain)); localStorage.setItem('evo.plook3', JSON.stringify(previewLook)); } catch (e) {}
   }
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
   try { captureFrame(shotSub0, shotTarget0); } finally { drawGain = null; capturing = false; restorePreview(changed); }
