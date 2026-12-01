@@ -18,6 +18,8 @@ const I18N = {
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
     import: '从相册导入', photo: '拍照', video: '录像', importing: '正在处理照片…', importFail: '这张照片打不开', noRecord: '这个浏览器不支持录像', videoNote: '带滤镜的视频',
+    scanning: 'AI 正在构图…', alignMove: (p) => '手机' + p.join('、') + '移，对齐取景框', closer2: '靠近一点，或点「放大对齐」', backoff: '后退一点', fit: '放大对齐', altBtn: '换一个构图',
+    vCenter: '居中', vClose: '特写', vHalf: '半身', vFull: '全身', vLoose: '宽松', vThirdL: '左三分', vThirdR: '右三分', vSpaceL: '左侧留白', vSpaceR: '右侧留白', vLeftTop: '左上三分点', vRightTop: '右上三分点', vLeftBottom: '左下三分点', vRightBottom: '右下三分点',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
     move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
     ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人像居中略偏上', rulePerson: '远景人物放三分线', rulePersonBig: '人物居中', ruleGroup: '多人合影整体居中', ruleAnimal: '动物放三分线', ruleVehicle: '交通工具放三分线', ruleFood: '静物居中', ruleTall: '竖长主体居中', ruleThirds: '三分点', pts: '分',
@@ -40,6 +42,8 @@ const I18N = {
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
     import: 'Import from Photos', photo: 'Photo', video: 'Video', importing: 'Processing photo…', importFail: 'Couldn’t open this photo', noRecord: 'This browser can’t record video', videoNote: 'Video with filter',
+    scanning: 'AI is framing…', alignMove: (p) => 'Move ' + p.join(' and ') + ' to fit the frame', closer2: 'Move closer, or tap “Zoom to fit”', backoff: 'Step back a little', fit: 'Zoom to fit', altBtn: 'Try another framing',
+    vCenter: 'centered', vClose: 'close-up', vHalf: 'half body', vFull: 'full body', vLoose: 'loose', vThirdL: 'left third', vThirdR: 'right third', vSpaceL: 'space on right', vSpaceR: 'space on left', vLeftTop: 'upper-left third', vRightTop: 'upper-right third', vLeftBottom: 'lower-left third', vRightBottom: 'lower-right third',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
     move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
     ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'portrait, centered a bit high', rulePerson: 'distant person on a third', rulePersonBig: 'person centered', ruleGroup: 'group centered', ruleAnimal: 'animal on a third', ruleVehicle: 'vehicle on a third', ruleFood: 'still life centered', ruleTall: 'tall subject centered', ruleThirds: 'thirds point', pts: ' pts',
@@ -652,7 +656,7 @@ function detect(ts) {
 }
 
 function onTap(e) {
-  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses')) return;
+  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off' || state.cap === 'video') return;
@@ -721,23 +725,59 @@ function frame(ts) {
   if (aiOn && ts - lastDet > 60) {
     lastDet = ts; const s = detect(ts);
     if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 4) subject = null;
-    const nt = chooseTarget(subject, state.mode);
-    // 目标点也防抖：只有新目标明显更近时才换，避免调整途中目标点来回跳
-    if (nt && target && subject && nt.rule === target.rule && (nt.x !== target.x || nt.y !== target.y)) {
-      const dNew = Math.hypot(subject.cx - nt.x, subject.cy - nt.y), dOld = Math.hypot(subject.cx - target.x, subject.cy - target.y);
-      target = dNew < dOld * 0.55 ? nt : target;
-    } else target = nt;
+    updatePlan(ts);
   }
-  if (!aiOn) { subject = null; target = null; lock = null; }
+  if (!aiOn) { subject = null; target = null; lock = null; plan = null; }
   drawOverlay(ts);
 }
 
+// ---------- AI 构图：建议取景框 ----------
+// 思路：AI 根据主体给出几种推荐取景（特写 / 半身 / 三分…），把推荐取景画成一个跟着主体走的框，
+// 用户移动手机让这个框和屏幕边缘重合即可。坐标都是相对取景画面的 0~1。
+let plan = null, planLostAt = 0, fsm = null; // fsm：平滑后的取景框
+const V = (name, tx, ty, fill, dim) => ({ name, tx, ty, fill, dim: dim || 'h' });
+function buildVariants(sub, mode) {
+  if (mode === 'center') return [V('vCenter', 0.5, 0.5, 0)];
+  if (mode === 'thirds') {
+    const all = [V('vLeftTop', 1 / 3, 1 / 3, 0), V('vRightTop', 2 / 3, 1 / 3, 0), V('vLeftBottom', 1 / 3, 2 / 3, 0), V('vRightBottom', 2 / 3, 2 / 3, 0)];
+    return all.sort((a, b) => Math.hypot(a.tx - sub.cx, a.ty - sub.cy) - Math.hypot(b.tx - sub.cx, b.ty - sub.cy));
+  }
+  const k = sub.label, side = sub.cx < 0.5 ? [1 / 3, 2 / 3] : [2 / 3, 1 / 3];
+  const L = (n, x) => (x < 0.5 ? n + 'L' : n + 'R');
+  if (sub.kind === 'face') return [V('vClose', 0.5, 0.4, 0.3), V('vHalf', 0.5, 0.3, 0.14), V(L('vThird', side[0]), side[0], 1 / 3, 0.2), V(L('vThird', side[1]), side[1], 1 / 3, 0.2)];
+  if (sub.kind === 'group') return [V('vCenter', 0.5, 0.42, 0.7, 'w'), V('vLoose', 0.5, 0.4, 0.5, 'w')];
+  if (sub.kind === 'person') return [V('vFull', 0.5, 0.5, 0.78), V(L('vThird', side[0]), side[0], 0.52, 0.62), V(L('vThird', side[1]), side[1], 0.52, 0.62)];
+  if (ANIMALS.has(k)) return [V('vClose', 0.5, 0.5, 0.55, 'max'), V(L('vThird', side[0]), side[0], 0.55, 0.4, 'max'), V(L('vThird', side[1]), side[1], 0.55, 0.4, 'max')];
+  if (VEHICLES.has(k)) return [V(L('vThird', side[0]), side[0], 0.6, 0.38, 'w'), V(L('vThird', side[1]), side[1], 0.6, 0.38, 'w'), V('vCenter', 0.5, 0.55, 0.6, 'w')];
+  if (sub.h / Math.max(0.01, sub.w) > 2.2) return [V('vCenter', 0.5, 0.5, 0.75)];
+  if (FOOD.has(k)) return [V('vCenter', 0.5, 0.5, 0.5, 'max'), V('vClose', 0.5, 0.5, 0.75, 'max'), V(L('vSpace', side[0]), side[0], 0.5, 0.35, 'max')];
+  return [V('vCenter', 0.5, 0.5, 0.45, 'max'), V(L('vThird', side[0]), side[0], 1 / 3, 0.3, 'max'), V(L('vThird', side[1]), side[1], 1 / 3, 0.3, 'max')];
+}
+function frameFor(sub, v) {
+  const size = v.dim === 'w' ? sub.w : v.dim === 'max' ? Math.max(sub.w, sub.h) : sub.h;
+  const s = v.fill ? Math.max(0.3, Math.min(1.8, size / v.fill)) : 1;
+  return { cx: sub.cx - (v.tx - 0.5) * s, cy: sub.cy - (v.ty - 0.5) * s, s };
+}
+function updatePlan(ts) {
+  if (!subject) { if (plan && ts - planLostAt > 1500) { plan = null; fsm = null; } target = null; return; }
+  planLostAt = ts;
+  const same = plan && plan.mode === state.mode && (plan.label === subject.label || near(plan.at, subject) < 0.2);
+  if (!same) { plan = { label: subject.label, kind: subject.kind, mode: state.mode, variants: buildVariants(subject, state.mode), idx: 0, born: ts, at: subject }; fsm = null; }
+  plan.at = { cx: subject.cx, cy: subject.cy };
+  const v = plan.variants[plan.idx], f = frameFor(subject, v);
+  fsm = !fsm ? f : { cx: fsm.cx + (f.cx - fsm.cx) * 0.3, cy: fsm.cy + (f.cy - fsm.cy) * 0.3, s: fsm.s + (f.s - fsm.s) * 0.3 };
+  target = { x: v.tx, y: v.ty, rule: v.name, s: fsm.s };
+}
+function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; fsm = null; if (navigator.vibrate) navigator.vibrate(8); }
+function fitFrame() { if (fsm && fsm.s < 0.95) animateZoom(state.zoom / fsm.s); }
+
+function roundRect(x, y, w, h, r, keep) { if (!keep) octx.beginPath(); octx.moveTo(x + r, y); octx.arcTo(x + w, y, x + w, y + h, r); octx.arcTo(x + w, y + h, x, y + h, r); octx.arcTo(x, y + h, x, y, r); octx.arcTo(x, y, x + w, y, r); octx.closePath(); }
 function drawOverlay(ts) {
   const W = ov.width, H = ov.height, dpr = W / box.w;
   octx.clearRect(0, 0, W, H);
   octx.lineWidth = 1 * dpr;
   if (state.grid) {
-    octx.strokeStyle = 'rgba(255,255,255,0.35)'; octx.beginPath();
+    octx.strokeStyle = 'rgba(255,255,255,0.3)'; octx.beginPath();
     for (const f of [1 / 3, 2 / 3]) { octx.moveTo(W * f, 0); octx.lineTo(W * f, H); octx.moveTo(0, H * f); octx.lineTo(W, H * f); }
     octx.stroke();
   }
@@ -752,42 +792,55 @@ function drawOverlay(ts) {
       octx.moveTo(cx - Math.cos(r) * L * 0.3, cy - Math.sin(r) * L * 0.3); octx.lineTo(cx + Math.cos(r) * L * 0.3, cy + Math.sin(r) * L * 0.3); octx.stroke();
     }
   }
-  let hint = '', ok = false, score = null;
-  if (state.mode === 'off' || state.cap === 'video') hint = rec ? '' : lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
-  else if (!subject) hint = aiOk ? t('noSubject') : t('searching');
+  let hint = '', ok = false;
+  const aiOn = state.mode !== 'off' && state.cap !== 'video';
+  if (!aiOn) hint = rec ? '' : lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
+  else if (!subject || !plan || !fsm) hint = aiOk ? t('noSubject') : t('searching');
   else {
-    const b = subject.box;
-    const dx = subject.cx - target.x, dy = subject.cy - target.y, dist = Math.hypot(dx, dy);
-    const posOk = dist < 0.045; ok = posOk && levelOk;
-    const col = ok ? COL.ok : COL.accent;
-    // 主体框（四角）
-    octx.strokeStyle = col; octx.lineWidth = 2.5 * dpr;
-    const x = b.x * W, y = b.y * H, w = b.w * W, h = b.h * H, c = Math.min(w, h) * 0.22;
+    const f = fsm, v = plan.variants[plan.idx];
+    const fx = (f.cx - f.s / 2) * W, fy = (f.cy - f.s / 2) * H, fw = f.s * W, fh = f.s * H;
+    const dx = f.cx - 0.5, dy = f.cy - 0.5, d = Math.hypot(dx, dy);
+    const sizeOk = !v.fill || Math.abs(f.s - 1) < 0.1, posOk = d < 0.035;
+    ok = posOk && sizeOk && levelOk;
+    const col = ok ? COL.ok : '#ffffff';
+    const scanning = ts - plan.born < 700;
+    // 框外压暗，突出推荐取景
+    octx.save(); octx.fillStyle = ok ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.38)';
+    octx.beginPath(); octx.rect(0, 0, W, H); roundRect(fx, fy, fw, fh, 10 * dpr, true); octx.fill('evenodd'); octx.restore();
+    // 取景框
+    octx.strokeStyle = col; octx.lineWidth = 1.5 * dpr; roundRect(fx, fy, fw, fh, 10 * dpr); octx.stroke();
+    octx.lineWidth = 4 * dpr; octx.lineCap = 'round'; const c = Math.min(fw, fh) * 0.12;
     octx.beginPath();
-    for (const [px, py, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) { octx.moveTo(px + sx * c, py); octx.lineTo(px, py); octx.lineTo(px, py + sy * c); }
-    octx.stroke();
-    // 目标点与引导线
-    const tx = target.x * W, ty = target.y * H, sx = subject.cx * W, sy = subject.cy * H;
-    octx.beginPath(); octx.arc(tx, ty, 14 * dpr, 0, Math.PI * 2); octx.stroke();
-    octx.fillStyle = col; octx.beginPath(); octx.arc(sx, sy, 4 * dpr, 0, Math.PI * 2); octx.fill();
-    if (!posOk) {
-      octx.setLineDash([6 * dpr, 6 * dpr]); octx.lineWidth = 1.5 * dpr;
-      octx.beginPath(); octx.moveTo(sx, sy); octx.lineTo(tx, ty); octx.stroke(); octx.setLineDash([]);
+    for (const [px, py, sx, sy] of [[fx, fy, 1, 1], [fx + fw, fy, -1, 1], [fx, fy + fh, 1, -1], [fx + fw, fy + fh, -1, -1]]) { octx.moveTo(px + sx * c, py); octx.lineTo(px, py); octx.lineTo(px, py + sy * c); }
+    octx.stroke(); octx.lineCap = 'butt';
+    // 扫描动画：新推荐出现时扫一遍
+    if (scanning) {
+      const p = (ts - plan.born) / 700, yy = fy + fh * p;
+      const g = octx.createLinearGradient(0, yy - 40 * dpr, 0, yy); g.addColorStop(0, 'rgba(255,210,90,0)'); g.addColorStop(1, 'rgba(255,210,90,0.55)');
+      octx.fillStyle = g; octx.fillRect(fx, yy - 40 * dpr, fw, 40 * dpr);
     }
-    score = Math.max(0, Math.round(100 - dist * 220 - (lv ? Math.abs(tilt) * 4 : 0)));
-    if (ok) hint = t('aligned');
+    // 屏幕中心准星 + 框中心，没对齐时连一条虚线
+    const sx = W / 2, sy = H / 2, cx = f.cx * W, cy = f.cy * H;
+    octx.strokeStyle = 'rgba(255,255,255,0.9)'; octx.lineWidth = 1.5 * dpr;
+    octx.beginPath(); octx.moveTo(sx - 9 * dpr, sy); octx.lineTo(sx + 9 * dpr, sy); octx.moveTo(sx, sy - 9 * dpr); octx.lineTo(sx, sy + 9 * dpr); octx.stroke();
+    octx.fillStyle = col; octx.beginPath(); octx.arc(cx, cy, (posOk ? 9 : 6) * dpr, 0, Math.PI * 2); octx.fill();
+    if (!posOk) { octx.setLineDash([4 * dpr, 5 * dpr]); octx.beginPath(); octx.moveTo(sx, sy); octx.lineTo(cx, cy); octx.stroke(); octx.setLineDash([]); }
+    if (scanning) hint = t('scanning');
+    else if (ok) hint = t('aligned');
     else if (!posOk) {
-      // 主体偏右 → 镜头往右移，主体就会在画面里往左走
+      // 框在右边 → 手机往右移，框就会回到中间
       const parts = [];
-      if (Math.abs(dx) > 0.03) parts.push(t(dx > 0 ? 'right' : 'left'));
-      if (Math.abs(dy) > 0.03) parts.push(t(dy > 0 ? 'down' : 'up'));
-      hint = t('move', parts);
-      const area = subject.w * subject.h;
-      if (subject.kind !== 'face' && area < 0.02) hint += t('closer');
-    } else hint = t('straighten', Math.abs(tilt).toFixed(1));
-    $('score').textContent = `${subject.locked ? '🔒 ' : ''}${labelName(subject.label)} · ${t(target.rule)} · ${score}${t('pts')}`;
+      if (Math.abs(dx) > 0.025) parts.push(t(dx > 0 ? 'right' : 'left'));
+      if (Math.abs(dy) > 0.025) parts.push(t(dy > 0 ? 'down' : 'up'));
+      hint = t('alignMove', parts);
+    } else if (!sizeOk) hint = f.s < 1 ? t('closer2') : t('backoff');
+    else hint = t('straighten', Math.abs(tilt).toFixed(1));
+    $('altName').textContent = `${labelName(subject.label)} · ${t(v.name)}`;
+    $('altCount').textContent = plan.variants.length > 1 ? `${plan.idx + 1}/${plan.variants.length}` : '';
   }
-  if (state.mode === 'off' || state.cap === 'video' || !subject) $('score').textContent = '';
+  $('planbar').hidden = !(aiOn && plan && fsm);
+  $('btnFit').hidden = !(fsm && plan && plan.variants[plan.idx].fill && fsm.s < 0.9);
+  $('score').textContent = '';
   const h = $('hint'); h.textContent = hint; h.hidden = !hint; h.classList.toggle('ok', ok);
   if (ok !== aligned) { aligned = ok; alignedSince = ts; if (ok && navigator.vibrate) navigator.vibrate(15); }
   $('shutter').classList.toggle('ready', ok);
@@ -816,7 +869,7 @@ function capture() {
   const shotTilt = state.level && tilt != null ? tilt * (state.flipLevel ? -1 : 1) : 0;
   const orig = document.createElement('canvas'); orig.width = vw; orig.height = vh; orig.getContext('2d').drawImage(full, 0, 0);
   let ai = null, note = '';
-  if (state.crop) ({ canvas: ai, note } = aiCrop(orig, shotSub, shotTarget, shotTilt));
+  if (state.crop) ({ canvas: ai, note } = aiCrop(orig, shotSub, shotTarget, shotTilt, shotTarget && shotTarget.s));
   const o2 = finishPhoto(orig), a2 = ai ? finishPhoto(ai) : null;
   Promise.all([toBlob(o2), a2 ? toBlob(a2) : null]).then(([o, a]) => {
     addToGallery({ type: 'photo', orig: o, ai: a, note });
@@ -846,7 +899,7 @@ function finishPhoto(cv) {
 }
 const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
 
-function aiCrop(src, sub, tgt, tiltDeg) {
+function aiCrop(src, sub, tgt, tiltDeg, frameS) {
   const W = src.width, H = src.height;
   const rot = Math.abs(tiltDeg) > 0.4 && Math.abs(tiltDeg) < 12 ? -tiltDeg * Math.PI / 180 : 0;
   const c = Math.abs(Math.cos(rot)), s = Math.abs(Math.sin(rot));
@@ -857,7 +910,7 @@ function aiCrop(src, sub, tgt, tiltDeg) {
     // 主体位置换算到扶正后的坐标（以画面中心为原点）
     const px = (sub.cx - 0.5) * W, py = (sub.cy - 0.5) * H;
     const rx = px * Math.cos(rot) - py * Math.sin(rot), ry = px * Math.sin(rot) + py * Math.cos(rot);
-    k = Math.min(k0, 0.82);
+    k = Math.min(k0, frameS ? Math.max(0.4, frameS) : 0.82); // 按建议取景框的大小裁剪（二次构图）
     const cw = W * k, ch = H * k;
     // 裁剪框中心 ox,oy：让主体落在目标点
     ox = rx - (tgt.x - 0.5) * cw; oy = ry - (tgt.y - 0.5) * ch;
@@ -1002,7 +1055,7 @@ function buildUI() {
   $('optDate').onchange = (e) => { state.dateStamp = e.target.checked; };
   $('optBorder').onchange = (e) => { state.border = e.target.checked; };
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
-    state.mode = b.dataset.mode; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    state.mode = b.dataset.mode; plan = null; fsm = null; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   $('shutter').onclick = () => (state.cap === 'video' ? toggleRecord() : shoot());
   $('btnFlash').onclick = () => {
@@ -1012,6 +1065,8 @@ function buildUI() {
     setTorch(state.flash === 'torch'); syncTopBar(); toast(t('flash_' + state.flash));
   };
   $('btnTimer').onclick = () => { state.timer = state.timer === 0 ? 3 : state.timer === 3 ? 10 : 0; syncTopBar(); toast(state.timer ? t('timerOn', state.timer) : t('timerOff')); };
+  $('btnAlt').onclick = (e) => { e.stopPropagation(); nextVariant(); };
+  $('btnFit').onclick = (e) => { e.stopPropagation(); fitFrame(); };
   $('lenses').addEventListener('pointerdown', onLensDown);
   $('lenses').addEventListener('pointermove', onLensMove);
   $('lenses').addEventListener('pointerup', onLensUp);

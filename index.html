@@ -85,13 +85,18 @@
   #btnFlash.off #flashSlash { display: inline; }
   .pillbtn { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 13px; font-weight: 600; font-family: var(--mono); }
   #lenses { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(20,20,18,0.35); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  #planbar { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; }
+  #planbar button { display: flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: rgba(20,20,18,0.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; font-size: 12px; font-weight: 600; }
+  #planbar .ic { font-size: 14px; color: #ffd25a; }
+  #altCount { font-family: var(--mono); color: rgba(255,255,255,0.7); font-weight: 500; }
+  #altCount:empty { display: none; }
   #dial { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 150px; pointer-events: none; }
   #lenses { touch-action: none; z-index: 2; }
   #lenses.dialing { opacity: 0; }
   #lenses button { width: 34px; height: 34px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.25); }
   #lenses button[aria-pressed="true"] { width: auto; min-width: 40px; padding: 0 8px; border-radius: 999px; background: rgba(255,255,255,0.9); color: #1f1e1b; font-size: 12px; }
   #countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; font-weight: 700; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,0.45); pointer-events: none; font-family: var(--serif); }
-  #toast { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 13px; padding: 7px 12px; border-radius: 10px; max-width: 86%; text-align: center; pointer-events: none; }
+  #toast { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 13px; padding: 7px 12px; border-radius: 10px; max-width: 86%; text-align: center; pointer-events: none; }
   #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
 
   .bottom { padding: 8px 0 10px; }
@@ -200,6 +205,10 @@
     <div id="hint"></div>
     <div id="engine"></div>
     <div id="score"></div>
+    <div id="planbar" hidden>
+      <button id="btnAlt" data-i18n-label="altBtn"><span class="ic">↻</span><span id="altName"></span><span id="altCount"></span></button>
+      <button id="btnFit" hidden><span class="ic">⤢</span><span data-i18n="fit"></span></button>
+    </div>
     <canvas id="dial" hidden></canvas>
     <div id="lenses" role="group" data-i18n-label="zoom"></div>
     <div id="countdown" hidden></div>
