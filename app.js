@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const I18N = {
   zh: {
     brand: '相机', intro: '实时识别画面主体，告诉你镜头往哪边移，构图到位就变绿。拍完还会自动扶正、裁剪出一张 AI 构图版。',
-    open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 自动', modeThirds: '三分法', modeCenter: '居中', modeOff: '关',
+    open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 自动', modeThirds: '三分法', modeCenter: '居中', modeOff: '关', tlMode: '构图', tlEv: '曝光', tlWb: '色温', tlRatio: '画幅', tlTimer: '定时', tlImport: '导入',
     flip: '切换前后摄像头', filtersLabel: '滤镜', lastPhoto: '查看上一张', shoot: '拍照', autoShoot: '构图到位自动拍', adjust: '参数调节', done: '完成',
     sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', evTip: '上下滑动调曝光', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
@@ -32,7 +32,7 @@ const I18N = {
   },
   en: {
     brand: ' Camera', intro: 'Finds the subject in real time, tells you which way to move, and turns green when the framing is right. After each shot it also saves a straightened, AI-cropped version.',
-    open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI auto', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off',
+    open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI auto', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off', tlMode: 'Framing', tlEv: 'EV', tlWb: 'WB', tlRatio: 'Ratio', tlTimer: 'Timer', tlImport: 'Import',
     flip: 'Switch camera', filtersLabel: 'Filters', lastPhoto: 'Last photo', shoot: 'Take photo', autoShoot: 'Shoot when framed', adjust: 'Adjust', done: 'Done',
     sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', evTip: 'Swipe up or down to adjust exposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
@@ -140,7 +140,7 @@ const state = {
   mode: 'auto',
   autoShoot: false,
   facing: 'environment',
-  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, sound: true, histo: false,
+  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, wb: 0, sound: true, histo: false,
   strength: 1, dateStamp: false, border: false, hq: true,
   cap: 'photo',
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
@@ -241,7 +241,7 @@ function makeGL(canvas, preserve) {
       const c = crop || [0, 0, 1, 1]; gl.uniform4f(u.crop, c[0], c[1], c[2], c[3]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
       for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
-      if (!params) gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); // 取景和拍照都带上滑动调的曝光
+      if (!params) { gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); gl.uniform1f(u.temp, (P.temp ?? 0) + state.wb); } // 取景和拍照都带上滑动调的曝光
       gl.uniform1f(u.strength, strength ?? state.strength);
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
@@ -516,8 +516,25 @@ function syncTopBar() {
   $('flashBadge').textContent = state.flash === 'torch' ? (lang === 'en' ? 'ON' : '常亮') : state.flash === 'on' ? (lang === 'en' ? 'A' : '拍') : '';
   $('timerBadge').textContent = state.timer ? state.timer + 's' : '';
   $('btnTimer').setAttribute('aria-pressed', String(!!state.timer));
-  $('btnRatio').textContent = state.ratio === 'full' ? t('full') : state.ratio;
+  $('tvRatio').textContent = state.ratio === 'full' ? t('full') : state.ratio;
+  syncTools();
 }
+// 工具栏：右上角小字显示当前值；点开在上方出现调节条
+const fmtSigned = (v) => (Math.abs(v) < 0.05 ? '' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1));
+function syncTools() {
+  const mk = { auto: 'AI', thirds: '⅓', center: '◎', off: '' };
+  $('tvMode').textContent = mk[state.mode] ?? '';
+  $('tvEv').textContent = fmtSigned(state.ev); $('evSlider').value = state.ev;
+  $('tvWb').textContent = fmtSigned(state.wb); $('wbSlider').value = state.wb;
+}
+function openTool(name) {
+  const tp = $('toolPanel'), open = tp.dataset.open === name && !tp.hidden ? '' : name;
+  tp.dataset.open = open; tp.hidden = !open;
+  document.querySelectorAll('.tool[data-tool]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.tool === open)));
+  $('btnFilter').setAttribute('aria-expanded', String(open === 'filter'));
+  setTimeout(layout, 0); // 调节条占了位置，取景区跟着重新排
+}
+function syncFilterDot() { try { const c = $('filterDot').getContext('2d'), sw = $('filters').children[state.preset].firstChild; c.clearRect(0, 0, 100, 100); c.drawImage(sw, 0, 0, 100, 100); } catch (e) {} }
 let countdown = null;
 function shoot() {
   if (countdown) { clearInterval(countdown.iv); countdown = null; $('countdown').hidden = true; return; } // 倒计时中再按一次取消
@@ -542,7 +559,7 @@ let evDrag = null, evDragAt = 0, evHide = 0;
 function showEv() {
   const el = $('evBadge'); clearTimeout(evHide); el.hidden = false;
   el.textContent = '☀ ' + (state.ev > 0 ? '+' : state.ev < 0 ? '−' : '±') + Math.abs(state.ev).toFixed(1);
-  el.classList.toggle('on', Math.abs(state.ev) > 0.05);
+  el.classList.toggle('on', Math.abs(state.ev) > 0.05); syncTools();
   if (!evDrag) evHide = setTimeout(() => { if (Math.abs(state.ev) < 0.05) el.hidden = true; }, 1500);
 }
 function onTouchStart(e) {
@@ -850,6 +867,7 @@ function detect(ts) {
 
 function onTap(e) {
   if (performance.now() - evDragAt < 400) return;
+  if (!$('toolPanel').hidden) { openTool(''); return; } // 点取景先收起调节条
   if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar, .modesrow')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
@@ -1437,7 +1455,7 @@ function buildUI() {
   $('optHQ').onchange = (e) => { state.hq = e.target.checked; };
   $('optBorder').onchange = (e) => { state.border = e.target.checked; };
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
-    state.mode = b.dataset.mode; plan = null; fsm = null; fgoal = null; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    state.mode = b.dataset.mode; syncTools(); plan = null; fsm = null; fgoal = null; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   });
   $('shutter').onclick = () => (state.cap === 'video' ? toggleRecord() : shoot());
   $('btnFlash').onclick = () => {
@@ -1478,6 +1496,12 @@ function buildUI() {
   $('revPrev').onclick = () => openReview(Math.max(0, galIdx - 1));
   $('revNext').onclick = () => openReview(Math.min(gallery.length - 1, galIdx + 1));
   $('btnImport').onclick = () => $('fileImport').click();
+  document.querySelectorAll('.tool[data-tool]').forEach((b) => (b.onclick = () => openTool(b.dataset.tool)));
+  $('btnFilter').onclick = () => { openTool('filter'); setTimeout(updateSwatches, 50); };
+  $('evSlider').oninput = (e) => { state.ev = +e.target.value; newVideoFrame = true; showEv(); };
+  $('wbSlider').oninput = (e) => { state.wb = +e.target.value; newVideoFrame = true; syncTools(); };
+  $('evSlider').ondblclick = () => { state.ev = 0; newVideoFrame = true; showEv(); };
+  $('wbSlider').ondblclick = () => { state.wb = 0; newVideoFrame = true; syncTools(); };
   $('fileImport').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importPhoto(f); };
   document.querySelectorAll('#capSeg button').forEach((b) => b.onclick = () => {
     if (rec) return; state.cap = b.dataset.cap;
@@ -1498,7 +1522,7 @@ function selectPreset(i) {
   state.preset = i; state.params = presetParams(i);
   if (PRESETS[i].date !== undefined) { state.dateStamp = PRESETS[i].date; $('optDate').checked = state.dateStamp; }
   [...$('filters').children].forEach((c, j) => c.setAttribute('aria-pressed', String(j === i)));
-  syncSliders(); toast(t('p' + i));
+  syncSliders(); toast(t('p' + i)); syncFilterDot();
 }
 // 滤镜缩略图：用当前取景画面实时预览每一款滤镜的效果
 let swatchGL = null;
@@ -1506,14 +1530,15 @@ let swatchGL = null;
 const swSrc = document.createElement('canvas'); swSrc.width = 100; swSrc.height = 100;
 let swQueue = 0;
 function updateSwatches() {
-  if (!video.videoWidth || $('filters').offsetParent === null || rec || swQueue) return;
+  if (!video.videoWidth || rec || swQueue) return;
+  const listOpen = $('filters').offsetParent !== null; // 滤镜条收起时只更新右下角的滤镜圆标
   try {
     if (!swatchGL) { const c = document.createElement('canvas'); c.width = 100; c.height = 100; swatchGL = makeGL(c, true); }
     const r = srcRect(), m = Math.min(r.sw, r.sh);
     swSrc.getContext('2d').drawImage(video, r.sx + (r.sw - m) / 2, r.sy + (r.sh - m) / 2, m, m, 0, 0, 100, 100);
-    const btns = [...$('filters').children]; let i = 0; swQueue = 1;
+    const btns = [...$('filters').children]; let i = listOpen ? 0 : state.preset; swQueue = 1;
     const step = () => {
-      if (i >= btns.length) { swQueue = 0; return; }
+      if (i >= btns.length || (!listOpen && i !== state.preset)) { swQueue = 0; syncFilterDot(); return; }
       swatchGL.draw(swSrc, 100, 100, state.facing === 'user', [0, 0, 1, 1], presetParams(i), 1);
       btns[i].firstChild.getContext('2d').drawImage(swatchGL.canvas, 0, 0); i++;
       requestAnimationFrame(step);

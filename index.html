@@ -70,7 +70,7 @@
   #stage { position: relative; flex: 1; min-height: 0; background: var(--stage); }
   #view, #overlay { position: absolute; }
   #view { border-radius: 4px; }
-  #hint { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--sheet); color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,0.12); transition: background .2s, color .2s; }
+  #hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--sheet); color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,0.12); transition: background .2s, color .2s; }
   #hint.ok { background: var(--ok); color: var(--on-ok); }
   #score, #engine { position: absolute; bottom: 12px; font-size: 11px; color: var(--muted); background: var(--sheet); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
   #score { right: 12px; font-family: var(--mono); }
@@ -86,7 +86,7 @@
   #btnFlash.off #flashSlash { display: inline; }
   .pillbtn { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 13px; font-weight: 600; font-family: var(--mono); }
   #lenses { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(20,20,18,0.45); }
-  #planbar { position: absolute; left: 50%; top: 94px; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; }
+  #planbar { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; }
   #planbar button { display: flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: rgba(20,20,18,0.55); color: #fff; font-size: 12px; font-weight: 600; }
   #planbar .ic { font-size: 14px; color: #ffd25a; }
   #altCount { font-family: var(--mono); color: rgba(255,255,255,0.7); font-weight: 500; }
@@ -97,7 +97,7 @@
   #lenses button { width: 34px; height: 34px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.25); }
   #lenses button[aria-pressed="true"] { width: auto; min-width: 40px; padding: 0 8px; border-radius: 999px; background: rgba(255,255,255,0.9); color: #1f1e1b; font-size: 12px; }
   #countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; font-weight: 700; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,0.45); pointer-events: none; font-family: var(--serif); }
-  #toast { position: absolute; left: 50%; top: 136px; transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 13px; padding: 7px 12px; border-radius: 10px; max-width: 86%; text-align: center; pointer-events: none; }
+  #toast { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 13px; padding: 7px 12px; border-radius: 10px; max-width: 86%; text-align: center; pointer-events: none; }
   #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
 
   .bottom { padding: 6px 0 6px; }
@@ -141,7 +141,7 @@
   .capmode { display: flex; justify-content: center; padding: 0 0 6px; }
   .capmode .seg button { padding: 4px 14px; font-size: 12px; }
   #shutter.rec::after { border-radius: 10px; width: 30px; height: 30px; background: #d6453d; }
-  #recTime { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); background: #d6453d; color: #fff; font-family: var(--mono); font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 8px; }
+  #recTime { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: #d6453d; color: #fff; font-family: var(--mono); font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 8px; }
   #review .nav { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
   #review .nav button { width: 30px; height: 30px; border-radius: 50%; background: var(--chip); font-size: 18px; line-height: 1; color: var(--fg); }
   #review .nav button:disabled { opacity: 0.35; }
@@ -174,24 +174,6 @@
   #planbar, #engine { pointer-events: auto; }
   .iconbtn, .pillbtn, #thumb, #lenses button, .filters .sw { transform: rotate(var(--rot)); transition: transform .4s var(--ease); }
   #lenses button { transition: transform .4s var(--ease), background .2s; }
-  /* Safari 自己转成横屏（没开竖排方向锁定）时的横向布局：左边工具栏，中间取景，右边快门 */
-  @media (orientation: landscape) and (max-height: 560px) {
-    #app { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto 1fr; padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
-    .top { grid-column: 1; grid-row: 1 / 3; flex-direction: column; padding: 10px 8px; min-height: 0; }
-    .top .spacer { flex: 1; }
-    #stage { grid-column: 2; grid-row: 1 / 3; }
-    .bottom { grid-column: 3; grid-row: 1 / 3; display: grid; grid-template-columns: auto auto; grid-template-rows: auto 1fr; padding: 8px 6px; min-height: 0; }
-    .bottom .filters { grid-column: 1; grid-row: 1 / 3; min-height: 0; }
-    .capmode { grid-column: 2; grid-row: 1; padding: 4px 0; }
-    .controls { grid-column: 2; grid-row: 2; display: flex; flex-direction: column-reverse; justify-content: space-between; align-items: center; padding: 6px 4px; gap: 10px; min-height: 0; }
-    .controls .r { flex-direction: column; }
-    .filters { flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 4px 6px; gap: 8px; }
-    .filters .sw { width: 42px; height: 42px; }
-    .filters button { font-size: 10px; gap: 3px; }
-    #hint { font-size: 13px; padding: 5px 12px; top: 48px; }
-    #planbar { top: 84px; }
-    #lenses { bottom: 12px; }
-  }
   #evBadge { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(20,20,18,0.55); color: #ffd25a; font-family: var(--mono); font-size: 13px; font-weight: 600; pointer-events: auto; }
   #histo { position: absolute; right: 10px; bottom: 40px; width: 96px; height: 44px; border-radius: 6px; background: rgba(20,20,18,0.35); }
   #thumb.pop { animation: pop .35s var(--ease); }
@@ -206,40 +188,73 @@
   .edslide { display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: center; }
   .edslide output { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; }
   .edrot { margin-top: 8px; padding: 9px 14px; border-radius: 10px; background: var(--chip); font-size: 14px; }
+  /* ===== 布局 v2：上方拍照/录像切换，中间圆角取景，下方工具栏 + 快门行 ===== */
+  .top { padding: 16px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); min-height: 0; gap: 4px; }
+  .captabs { display: flex; gap: 18px; padding-left: 4px; }
+  .captabs button { font-size: 16px; font-weight: 500; color: var(--muted); padding: 6px 0; position: relative; }
+  .captabs button[aria-pressed="true"] { color: var(--fg); font-weight: 650; }
+  .captabs button[aria-pressed="true"]::after { content: ""; position: absolute; left: 50%; bottom: -2px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
+  .iconbtn.plain { background: transparent; width: 40px; height: 40px; }
+  .iconbtn.plain[aria-pressed="true"] { background: transparent; color: var(--accent); }
+  .iconbtn.plain svg { width: 23px; height: 23px; }
+  .iconbtn.big svg { width: 26px; height: 26px; }
+  #stage { background: var(--bg); }
+  #view, #overlay { border-radius: 14px; }
+  .bottom { padding: 4px 0 8px; display: flex; flex-direction: column; gap: 6px; }
+  #toolPanel { padding: 4px max(14px, env(safe-area-inset-left, 0px)) 0; }
+  #toolPanel .tp { display: none; }
+  #toolPanel[data-open="mode"] .tp[data-tp="mode"], #toolPanel[data-open="ev"] .tp[data-tp="ev"], #toolPanel[data-open="wb"] .tp[data-tp="wb"], #toolPanel[data-open="filter"] .tp[data-tp="filter"] { display: flex; justify-content: center; }
+  #toolPanel .tp input[type=range] { max-width: 340px; }
+  #toolPanel .filters { padding: 0 0 2px; }
+  .tools { display: grid; grid-template-columns: repeat(6, 1fr); padding: 2px max(8px, env(safe-area-inset-left, 0px)); }
+  .tool { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; color: var(--fg); padding: 4px 0; position: relative; }
+  .tool svg { width: 24px; height: 24px; transform: rotate(var(--rot)); transition: transform .4s var(--ease); }
+  .tool i { position: absolute; top: 0; left: 50%; margin-left: 9px; font-style: normal; font-size: 9.5px; font-weight: 700; color: var(--accent); font-family: var(--mono); }
+  .tool[aria-expanded="true"] span, .tool[aria-pressed="true"] span { color: var(--accent); font-weight: 650; }
+  .tool[aria-expanded="true"] svg { color: var(--accent); }
+  .controls { display: flex; justify-content: space-between; align-items: center; padding: 2px max(24px, env(safe-area-inset-left, 0px)) 0; }
+  #thumb, #btnFilter { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  #btnFilter { padding: 0; background: conic-gradient(#c96442, #e0a458, #7fb58f, #6d8fc9, #b07cc6, #c96442); padding: 2px; border: 0; }
+  #btnFilter canvas { width: 100%; height: 100%; border-radius: 50%; display: block; border: 2px solid var(--bg); }
+  .shutwrap { display: flex; flex-direction: column; align-items: center; position: relative; }
+  #shutter { width: 74px; height: 74px; }
+  #shutter::after { width: 58px; height: 58px; }
+  .autolab { position: absolute; top: 100%; white-space: nowrap; }
+  #thumb, #btnFilter { transform: rotate(var(--rot)); transition: transform .4s var(--ease); }
+  /* Safari 自己转成横屏时：取景在左，工具和快门竖着排在右边 */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #app { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: 1fr; padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+    .top { grid-column: 1; flex-direction: column; padding: 10px 8px; }
+    .captabs { flex-direction: column; gap: 10px; padding: 0; }
+    #stage { grid-column: 2; }
+    .bottom { grid-column: 3; flex-direction: row; padding: 8px 6px; min-height: 0; }
+    #toolPanel { width: 150px; overflow-y: auto; padding: 0; }
+    #toolPanel[hidden] { display: none !important; }
+    #toolPanel .filters { flex-wrap: wrap; justify-content: center; }
+    #toolPanel .modes { flex-direction: column; }
+    .tools { grid-template-columns: 1fr 1fr; align-content: center; gap: 4px 2px; }
+    .controls { flex-direction: column-reverse; justify-content: space-between; padding: 6px 4px; }
+    #hint { font-size: 13px; padding: 5px 12px; top: 12px; }
+    #planbar { top: 48px; }
+    #lenses { bottom: 12px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <div id="app">
   <div class="top">
-    <button class="iconbtn" id="btnFlash" data-i18n-label="flash">
+    <div class="captabs" id="capSeg"><button data-cap="video" aria-pressed="false" data-i18n="video"></button><button data-cap="photo" aria-pressed="true" data-i18n="photo"></button></div>
+    <div class="spacer"></div>
+    <button class="iconbtn plain" id="btnFlash" data-i18n-label="flash">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/><path id="flashSlash" d="M4 4l16 16" stroke-linecap="round"/></svg>
       <i class="badge" id="flashBadge"></i>
     </button>
-    <button class="iconbtn" id="btnTimer" data-i18n-label="timer">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg>
-      <i class="badge" id="timerBadge"></i>
-    </button>
-    <button class="pillbtn" id="btnRatio" data-i18n-label="ratio">3:4</button>
-    <div class="spacer"></div>
-    <button class="iconbtn" id="btnImport" data-i18n-label="import">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></svg>
-    </button>
-    <input type="file" id="fileImport" accept="image/*" hidden>
-    <button class="iconbtn" id="btnFlip" data-i18n-label="flip">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13a2.5 2.5 0 0 1 4.3-1.7M14.5 13a2.5 2.5 0 0 1-4.3 1.7"/><path d="M13.8 9.6v1.8h-1.8M10.2 16.4v-1.8h1.8"/></svg>
+    <button class="iconbtn plain" id="btnAuto" aria-pressed="false" data-i18n-label="autoShoot">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9.5 15l2.5-6 2.5 6M10.4 13h3.2"/></svg>
     </button>
   </div>
   <div id="stage">
-    <div class="modesrow">
-      <div class="modes" role="group" data-i18n-label="modesLabel">
-        <button data-mode="auto" aria-pressed="true" data-i18n="modeAuto"></button>
-        <button data-mode="thirds" aria-pressed="false" data-i18n="modeThirds"></button>
-        <button data-mode="center" aria-pressed="false" data-i18n="modeCenter"></button>
-        <button data-mode="off" aria-pressed="false" data-i18n="modeOff"></button>
-      </div>
-    </div>
-
     <canvas id="view"></canvas>
     <canvas id="overlay"></canvas>
     <!-- 提示层：手机横过来时整层平滑转 90°，文字始终是正的 -->
@@ -263,24 +278,34 @@
   </div>
 
   <div class="bottom">
-    <div class="filters" id="filters" role="group" data-i18n-label="filtersLabel"></div>
-    <div class="capmode"><div class="seg" id="capSeg"><button data-cap="photo" aria-pressed="true" data-i18n="photo"></button><button data-cap="video" aria-pressed="false" data-i18n="video"></button></div></div>
+    <div id="toolPanel" hidden>
+      <div class="tp" data-tp="mode"><div class="modes" role="group" data-i18n-label="modesLabel">
+        <button data-mode="auto" aria-pressed="true" data-i18n="modeAuto"></button><button data-mode="thirds" aria-pressed="false" data-i18n="modeThirds"></button><button data-mode="center" aria-pressed="false" data-i18n="modeCenter"></button><button data-mode="off" aria-pressed="false" data-i18n="modeOff"></button>
+      </div></div>
+      <div class="tp" data-tp="ev"><input type="range" id="evSlider" min="-2" max="2" step="0.1" value="0"></div>
+      <div class="tp" data-tp="wb"><input type="range" id="wbSlider" min="-1" max="1" step="0.05" value="0"></div>
+      <div class="tp" data-tp="filter"><div class="filters" id="filters" role="group" data-i18n-label="filtersLabel"></div></div>
+    </div>
+    <div class="tools" id="tools">
+      <button class="tool" data-tool="mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="tlMode"></span><i id="tvMode"></i></button>
+      <button class="tool" data-tool="ev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h6M17 9v6M14 12h6"/></svg><span data-i18n="tlEv"></span><i id="tvEv"></i></button>
+      <button class="tool" data-tool="wb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg><span data-i18n="tlWb"></span><i id="tvWb"></i></button>
+      <button class="tool" id="btnRatio" data-i18n-label="ratio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/></svg><span data-i18n="tlRatio"></span><i id="tvRatio"></i></button>
+      <button class="tool" id="btnTimer" data-i18n-label="timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg><span data-i18n="tlTimer"></span><i id="timerBadge"></i></button>
+      <button class="tool" id="btnImport" data-i18n-label="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></svg><span data-i18n="tlImport"></span><i></i></button>
+    </div>
+    <input type="file" id="fileImport" accept="image/*" hidden>
     <div class="controls">
-      <div class="l"><button id="thumb" data-i18n-label="lastPhoto"></button></div>
-      <div>
+      <button id="thumb" data-i18n-label="lastPhoto"></button>
+      <button class="iconbtn plain big" id="btnAdjust" data-i18n-label="adjust"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <div class="shutwrap">
         <button id="shutter" data-i18n-label="shoot">
           <svg id="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="47" fill="none" stroke-width="4" stroke-dasharray="295.3" stroke-dashoffset="295.3" id="ringArc"/></svg>
         </button>
         <div class="autolab" id="autolab"></div>
       </div>
-      <div class="r">
-        <button class="iconbtn" id="btnAuto" aria-pressed="false" data-i18n-label="autoShoot">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9.5 15l2.5-6 2.5 6M10.4 13h3.2"/></svg>
-        </button>
-        <button class="iconbtn" id="btnAdjust" data-i18n-label="adjust">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-        </button>
-      </div>
+      <button class="iconbtn plain big" id="btnFlip" data-i18n-label="flip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></svg></button>
+      <button id="btnFilter" data-i18n-label="filtersLabel"><canvas id="filterDot" width="100" height="100"></canvas></button>
     </div>
   </div>
 </div>
