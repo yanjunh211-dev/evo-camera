@@ -137,7 +137,7 @@ const PRESETS = [
 const state = {
   params: Object.fromEntries(PARAMS.map((p) => [p.key, p.def])),
   preset: 0,
-  mode: 'auto',
+  mode: 'off',
   autoShoot: false,
   facing: 'environment',
   grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, wb: 0, sound: true, histo: false,
