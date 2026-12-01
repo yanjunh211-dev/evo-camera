@@ -11,7 +11,7 @@ const I18N = {
     flip: '切换前后摄像头', filtersLabel: '滤镜', lastPhoto: '查看上一张', shoot: '拍照', autoShoot: '构图到位自动拍', adjust: '参数调节', done: '完成',
     sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', evTip: '上下滑动调曝光', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
-    back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存',
+    back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存', edEdit: '编辑', edAdj: '调整', edCrop: '裁剪', edCancel: '取消', edReset: '重置', edDone: '完成', edRotate: '旋转 90°', edOrig: '原始', edHold: '按住图片看修改前', edSaving: '正在生成…',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
     p0: '原片', p1: '暖阳', p2: '青橙', p3: '雾灰', p4: '胶片', p5: '冷蓝', p6: '墨白', p7: '浓郁', p8: '蜂蜜', p9: '抹茶', p10: '暮紫', p11: '极地', p12: '樱粉', p13: '夜墨', p14: '九零', p15: '余烬', p16: '晨雾', p17: '霓虹', p18: '旧照', p19: '金调', p20: '银盐', p21: '海盐',
     highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', halation: '光晕', aberration: '色散', film: '胶片曲线', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
@@ -36,7 +36,7 @@ const I18N = {
     flip: 'Switch camera', filtersLabel: 'Filters', lastPhoto: 'Last photo', shoot: 'Take photo', autoShoot: 'Shoot when framed', adjust: 'Adjust', done: 'Done',
     sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', evTip: 'Swipe up or down to adjust exposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
-    back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both',
+    back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both', edEdit: 'Edit', edAdj: 'Adjust', edCrop: 'Crop', edCancel: 'Cancel', edReset: 'Reset', edDone: 'Done', edRotate: 'Rotate 90°', edOrig: 'Original', edHold: 'Press and hold the photo to see the before', edSaving: 'Saving…',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
     p0: 'Natural', p1: 'Sunny', p2: 'Teal', p3: 'Haze', p4: 'Film', p5: 'Cool', p6: 'Mono', p7: 'Vivid', p8: 'Honey', p9: 'Matcha', p10: 'Dusk', p11: 'Polar', p12: 'Rosé', p13: 'Noir', p14: 'Nineties', p15: 'Ember', p16: 'Mist', p17: 'Neon', p18: 'Keepsake', p19: 'Gilded', p20: 'Silver', p21: 'Sea Salt',
     highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', halation: 'Halation', aberration: 'Fringing', film: 'Film curve', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
@@ -1252,7 +1252,7 @@ function showReview() {
   $('revTabs').hidden = isVid || !it.ai;
   $('tabAi').setAttribute('aria-pressed', String(reviewIdx === 1)); $('tabOrig').setAttribute('aria-pressed', String(reviewIdx === 0));
   $('revNote').textContent = isVid ? t('videoNote') : (reviewIdx === 1 ? (it.note || t('aiVersion')) : t('original')) + ' · ' + t('longPress');
-  $('revSaveBoth').hidden = isVid || !it.ai;
+  $('revSaveBoth').hidden = isVid || !it.ai; $('revEdit').hidden = isVid;
   $('revCount').textContent = `${galIdx + 1}/${gallery.length}`;
   $('revPrev').disabled = galIdx <= 0; $('revNext').disabled = galIdx >= gallery.length - 1;
   $('editFilters').hidden = !it.src; // 只有导入的照片可以在这里换滤镜
@@ -1265,6 +1265,84 @@ async function save(blobs) {
     if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
   $('revNote').textContent = t('cantSave');
+}
+
+// ---------- 拍后编辑：参数微调、旋转、裁剪比例、按住看修改前 ----------
+const ED_TOOLS = ['exposure', 'contrast', 'saturation', 'temp', 'tint', 'highlights', 'shadows', 'fade', 'grain', 'vignette', 'sharpness', 'halation', 'film'];
+const ED_RATIOS = [['orig', 0], ['1:1', 1], ['4:5', 4 / 5], ['3:4', 3 / 4], ['16:9', 16 / 9], ['9:16', 9 / 16]];
+let ed = null;
+const blobToCanvas = async (blob, maxSide) => {
+  const img = new Image(); img.src = URL.createObjectURL(blob); await img.decode();
+  const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); return c;
+};
+function edGeom(src) {
+  // 先旋转，再按比例居中裁剪
+  const r = ed.rot % 180 !== 0, W = r ? src.height : src.width, H = r ? src.width : src.height;
+  let cw = W, ch = H; const ar = ed.ratio;
+  if (ar) { if (W / H > ar) cw = Math.round(H * ar); else ch = Math.round(W / ar); }
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const x = c.getContext('2d'); x.translate(cw / 2, ch / 2); x.rotate(ed.rot * Math.PI / 180); x.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
+}
+const edParams = (p) => ({ ...Object.fromEntries(PARAMS.map((q) => [q.key, q.def])), ...p });
+function edRender(before) {
+  const g = edGeom(ed.prev), cv = $('editCv');
+  if (cv.width !== g.width || cv.height !== g.height) { cv.width = g.width; cv.height = g.height; }
+  ed.gl.draw(g, g.width, g.height, false, [0, 0, 1, 1], edParams(before ? {} : ed.p), 1);
+}
+function edSyncSlider() {
+  const k = ed.tool, P = PARAMS.find((q) => q.key === k), sl = $('edSlider');
+  sl.min = P.min; sl.max = P.max; sl.step = P.step; sl.value = ed.p[k] ?? P.def;
+  $('edVal').textContent = (+sl.value).toFixed(2);
+  [...$('edTools').children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+}
+async function openEdit() {
+  const it = lastShots; if (!it || it.type !== 'photo') return;
+  const key = reviewIdx === 1 && it.ai ? 'ai' : 'orig';
+  const prev = await blobToCanvas(it[key], 1280);
+  ed = { it, key, prev, p: {}, rot: 0, ratio: 0, tool: 'exposure', gl: ed && ed.gl || makeGL($('editCv'), true) };
+  $('reviewImg').hidden = true; $('editCv').hidden = false; $('editPanel').hidden = false;
+  for (const id of ['revTabs', 'editFilters', 'actionsRow']) $(id).hidden = true;
+  $('revNote').textContent = t('edHold');
+  [...$('edRatios').children].forEach((x, i) => x.setAttribute('aria-pressed', String(i === 0)));
+  edTab('adj'); edSyncSlider(); edRender();
+}
+function closeEdit() {
+  ed && (ed.prev.width = 0);
+  $('editCv').hidden = true; $('editPanel').hidden = true; $('actionsRow').hidden = false; ed = ed ? { gl: ed.gl } : null;
+  showReview();
+}
+function edTab(tab) {
+  $('edAdjBox').hidden = tab !== 'adj'; $('edCropBox').hidden = tab !== 'crop';
+  [...$('edTabs').children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
+}
+async function finishEdit() {
+  $('revNote').textContent = t('edSaving'); await new Promise((r) => setTimeout(r, 30));
+  const full = await blobToCanvas(ed.it[ed.key], 4096), g = edGeom(full); full.width = 0;
+  const out = document.createElement('canvas'); out.width = g.width; out.height = g.height;
+  makeGL(out, true).draw(g, g.width, g.height, false, [0, 0, 1, 1], edParams(ed.p), 1);
+  const c2 = document.createElement('canvas'); c2.width = out.width; c2.height = out.height; c2.getContext('2d').drawImage(out, 0, 0);
+  const blob = await toBlob(c2); g.width = 0; c2.width = 0; out.width = 0;
+  ed.it[ed.key] = blob;
+  if (ed.key === 'orig') addThumbFor(ed.it);
+  closeEdit();
+}
+function addThumbFor(it) { if (it === gallery[gallery.length - 1]) $('thumb').style.backgroundImage = `url(${URL.createObjectURL(it.ai || it.orig)})`; }
+function buildEditUI() {
+  for (const k of ED_TOOLS) { const b = document.createElement('button'); b.dataset.k = k; b.setAttribute('data-i18n', k); b.textContent = t(k); b.onclick = () => { ed.tool = k; edSyncSlider(); }; $('edTools').append(b); }
+  $('edSlider').oninput = (e) => { ed.p[ed.tool] = +e.target.value; $('edVal').textContent = (+e.target.value).toFixed(2); if (!edRender.q) { edRender.q = 1; requestAnimationFrame(() => { edRender.q = 0; edRender(); }); } };
+  $('edSlider').ondblclick = () => { delete ed.p[ed.tool]; edSyncSlider(); edRender(); };
+  for (const [name, ar] of ED_RATIOS) { const b = document.createElement('button'); b.textContent = name === 'orig' ? t('edOrig') : name; if (name === 'orig') b.setAttribute('data-i18n', 'edOrig'); b.onclick = () => { ed.ratio = ar; [...$('edRatios').children].forEach((x) => x.setAttribute('aria-pressed', String(x === b))); edRender(); }; $('edRatios').append(b); }
+  $('edRotate').onclick = () => { ed.rot = (ed.rot + 90) % 360; edRender(); };
+  [...$('edTabs').children].forEach((b) => (b.onclick = () => edTab(b.dataset.tab)));
+  $('edCancel').onclick = closeEdit; $('edDone').onclick = finishEdit;
+  $('edReset').onclick = () => { ed.p = {}; ed.rot = 0; ed.ratio = 0; edSyncSlider(); edRender(); };
+  $('revEdit').onclick = openEdit;
+  const cv = $('editCv');
+  cv.addEventListener('pointerdown', () => ed && ed.prev && ed.prev.width && edRender(true));
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(ev, () => ed && ed.prev && ed.prev.width && edRender());
 }
 
 // ---------- 录像（带滤镜） ----------
@@ -1393,7 +1471,7 @@ function buildUI() {
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame'], ['optSound', 'sound']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('evBadge').onclick = () => { state.ev = 0; newVideoFrame = true; showEv(); };
   $('optHisto').onchange = (e) => { state.histo = e.target.checked; $('histo').hidden = !state.histo; };
-  $('revClose').onclick = () => { $('review').hidden = true; };
+  $('revClose').onclick = () => { if (ed && ed.prev) closeEdit(); $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
   $('tabOrig').onclick = () => { reviewIdx = 0; showReview(); };
   $('revSave').onclick = () => save([lastShots.type === 'video' ? lastShots.blob : reviewIdx === 1 ? lastShots.ai : lastShots.orig]);
@@ -1413,6 +1491,7 @@ function buildUI() {
     $('editFilters').append(b);
   });
   $('revSaveBoth').onclick = () => save([lastShots.orig, lastShots.ai]);
+  buildEditUI();
 }
 function presetParams(i) { return { ...Object.fromEntries(PARAMS.map((x) => [x.key, x.def])), split: NO_SPLIT, ...PRESETS[i].p }; }
 function selectPreset(i) {

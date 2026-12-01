@@ -195,6 +195,16 @@
   #histo { position: absolute; right: 10px; bottom: 40px; width: 96px; height: 44px; border-radius: 6px; background: rgba(20,20,18,0.35); }
   #thumb.pop { animation: pop .35s var(--ease); }
   @keyframes pop { 0% { transform: rotate(var(--rot)) scale(0.6); } 60% { transform: rotate(var(--rot)) scale(1.12); } 100% { transform: rotate(var(--rot)) scale(1); } }
+  #editCv { flex: 1; min-height: 0; width: 100%; object-fit: contain; touch-action: none; }
+  #editPanel { display: flex; flex-direction: column; gap: 10px; }
+  .edtop { display: flex; justify-content: center; }
+  .edtools { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+  .edtools::-webkit-scrollbar { display: none; }
+  .edtools button { flex: 0 0 auto; padding: 7px 12px; border-radius: 999px; background: var(--chip); font-size: 13px; color: var(--muted); }
+  .edtools button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .edslide { display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: center; }
+  .edslide output { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; }
+  .edrot { margin-top: 8px; padding: 9px 14px; border-radius: 10px; background: var(--chip); font-size: 14px; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -305,12 +315,30 @@
     </div>
   </header>
   <img id="reviewImg" alt="">
+  <canvas id="editCv" hidden></canvas>
   <video id="reviewVid" playsinline controls hidden></video>
   <div class="filters" id="editFilters" hidden></div>
   <div class="note" id="revNote"></div>
-  <div class="actions">
+  <div class="actions" id="actionsRow">
+    <button class="sec" id="revEdit" data-i18n="edEdit"></button>
     <button id="revSave" data-i18n="saveThis"></button>
     <button class="sec" id="revSaveBoth" data-i18n="saveBoth"></button>
+  </div>
+  <div id="editPanel" hidden>
+    <div class="edtop"><div class="seg" id="edTabs"><button data-tab="adj" data-i18n="edAdj"></button><button data-tab="crop" data-i18n="edCrop"></button></div></div>
+    <div id="edAdjBox">
+      <div class="edtools" id="edTools"></div>
+      <div class="edslide"><input type="range" id="edSlider"><output id="edVal"></output></div>
+    </div>
+    <div id="edCropBox" hidden>
+      <div class="edtools" id="edRatios"></div>
+      <button class="sec edrot" id="edRotate" data-i18n="edRotate"></button>
+    </div>
+    <div class="actions">
+      <button class="sec" id="edCancel" data-i18n="edCancel"></button>
+      <button class="sec" id="edReset" data-i18n="edReset"></button>
+      <button id="edDone" data-i18n="edDone"></button>
+    </div>
   </div>
 </div>
 
