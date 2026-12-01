@@ -490,7 +490,7 @@ function loadModels() {
     } else if (m.type === 'result') {
       workerBusy = false;
       if (m.res) { aiFaces = m.res.faces; if (m.res.objs) aiObjs = m.res.objs; }
-      detInterval = Math.min(400, Math.max(100, m.ms * 1.3)); // 手机忙时自动放慢识别频率
+      detInterval = Math.min(450, Math.max(150, m.ms * 1.5)); // 手机忙时自动放慢识别频率
     } else if (m.type === 'error') {
       console.warn('AI 模型加载失败，改用简易识别', m.message);
       worker.terminate(); worker = null; workerReady = false; aiOk = engineKey === 'engFace';
@@ -728,8 +728,9 @@ function frame(ts) {
     updatePlan(ts);
   }
   if (!aiOn) { subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; }
-  drawOverlay(ts);
+  if (ts - lastOverlay > 15) { lastOverlay = ts; drawOverlay(ts); } // ProMotion 120Hz 下也只画 60 帧
 }
+let lastOverlay = 0;
 
 // ---------- AI 构图：建议取景框 ----------
 // 思路：AI 根据主体给出几种推荐取景（特写 / 半身 / 三分…），把推荐取景画成一个跟着主体走的框，
@@ -780,6 +781,11 @@ function updatePlan(ts) {
 function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; fgoal = null; if (navigator.vibrate) navigator.vibrate(8); }
 function fitFrame() { if (fsm && fsm.s < 0.95) animateZoom(state.zoom / fsm.s); }
 
+// 只在内容变化时才改 DOM，避免每帧触发页面重排
+const _dom = new Map();
+function setText(id, v) { const k = id + ':t'; if (_dom.get(k) === v) return; _dom.set(k, v); $(id).textContent = v; }
+function setHidden(id, v) { const k = id + ':h'; if (_dom.get(k) === v) return; _dom.set(k, v); $(id).hidden = v; }
+function setClass(id, c, v) { const k = id + ':' + c; if (_dom.get(k) === v) return; _dom.set(k, v); $(id).classList.toggle(c, v); }
 function roundRect(x, y, w, h, r, keep) { if (!keep) octx.beginPath(); octx.moveTo(x + r, y); octx.arcTo(x + w, y, x + w, y + h, r); octx.arcTo(x + w, y + h, x, y + h, r); octx.arcTo(x, y + h, x, y, r); octx.arcTo(x, y, x + w, y, r); octx.closePath(); }
 function drawOverlay(ts) {
   const W = ov.width, H = ov.height, dpr = W / box.w;
@@ -848,26 +854,25 @@ function drawOverlay(ts) {
       hint = t('alignMove', parts);
     } else if (!sizeOk) hint = f.s < 1 ? t('closer2') : t('backoff');
     else hint = t('straighten', Math.abs(tilt).toFixed(1));
-    $('altName').textContent = `${labelName(plan.label)} · ${t(v.name)}`;
-    $('altCount').textContent = plan.variants.length > 1 ? `${plan.idx + 1}/${plan.variants.length}` : '';
+    setText('altName', `${labelName(plan.label)} · ${t(v.name)}`);
+    setText('altCount', plan.variants.length > 1 ? `${plan.idx + 1}/${plan.variants.length}` : '');
   }
-  $('planbar').hidden = !(aiOn && plan && fsm);
-  $('btnFit').hidden = !(fsm && plan && plan.variants[plan.idx].fill && fsm.s < 0.9);
-  $('score').textContent = '';
+  setHidden('planbar', !(aiOn && plan && fsm));
+  setHidden('btnFit', !(fsm && plan && plan.variants[plan.idx].fill && fsm.s < 0.9));
   lastDraw = ts;
   // 提示文字至少稳定 0.5 秒才换，"构图到位"立即显示
   if (hint !== hintCand) { hintCand = hint; hintSince = ts; }
   if (hint !== hintShown && (ok || !hintShown || ts - hintSince > 500)) hintShown = hint;
-  const h = $('hint'); h.textContent = hintShown; h.hidden = !hintShown; h.classList.toggle('ok', ok && hintShown === hint);
+  setText('hint', hintShown); setHidden('hint', !hintShown); setClass('hint', 'ok', ok && hintShown === hint);
   if (ok !== aligned) { aligned = ok; alignedSince = ts; if (ok && navigator.vibrate) navigator.vibrate(15); }
-  $('shutter').classList.toggle('ready', ok);
+  setClass('shutter', 'ready', ok);
   // 自动拍
   const arc = $('ringArc');
   if (state.autoShoot && ok && ts - lastShot > 3000) {
     const p = Math.min(1, (ts - alignedSince) / 800);
-    arc.style.strokeDashoffset = String(295.3 * (1 - p));
+    arc.style.strokeDashoffset = String(295.3 * (1 - p)); _dom.delete('arc');
     if (p >= 1) { lastShot = ts; fireShot(); }
-  } else arc.style.strokeDashoffset = '295.3';
+  } else if (!_dom.get('arc')) { arc.style.strokeDashoffset = '295.3'; _dom.set('arc', 1); }
 }
 
 // ---------- 拍照与 AI 裁剪 ----------
@@ -1134,17 +1139,24 @@ function selectPreset(i) {
 }
 // 滤镜缩略图：用当前取景画面实时预览每一款滤镜的效果
 let swatchGL = null;
+// 先把画面缩成 100×100 小图，再每帧只渲染一款滤镜，避免一次性 17 次全尺寸上传造成卡顿
+const swSrc = document.createElement('canvas'); swSrc.width = 100; swSrc.height = 100;
+let swQueue = 0;
 function updateSwatches() {
-  if (!video.videoWidth || $('filters').offsetParent === null) return;
+  if (!video.videoWidth || $('filters').offsetParent === null || rec || swQueue) return;
   try {
     if (!swatchGL) { const c = document.createElement('canvas'); c.width = 100; c.height = 100; swatchGL = makeGL(c, true); }
     const r = srcRect(), m = Math.min(r.sw, r.sh);
-    const crop = [(r.sx + (r.sw - m) / 2) / r.vw, (r.sy + (r.sh - m) / 2) / r.vh, m / r.vw, m / r.vh];
-    [...$('filters').children].forEach((b, i) => {
-      swatchGL.draw(video, 100, 100, state.facing === 'user', crop, presetParams(i), 1);
-      b.firstChild.getContext('2d').drawImage(swatchGL.canvas, 0, 0);
-    });
-  } catch (e) { /* 缩略图失败不影响拍照 */ }
+    swSrc.getContext('2d').drawImage(video, r.sx + (r.sw - m) / 2, r.sy + (r.sh - m) / 2, m, m, 0, 0, 100, 100);
+    const btns = [...$('filters').children]; let i = 0; swQueue = 1;
+    const step = () => {
+      if (i >= btns.length) { swQueue = 0; return; }
+      swatchGL.draw(swSrc, 100, 100, state.facing === 'user', [0, 0, 1, 1], presetParams(i), 1);
+      btns[i].firstChild.getContext('2d').drawImage(swatchGL.canvas, 0, 0); i++;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  } catch (e) { swQueue = 0; /* 缩略图失败不影响拍照 */ }
 }
 function syncSliders() {
   for (const p of PARAMS) { const v = state.params[p.key]; $('s_' + p.key).value = v; $('o_' + p.key).textContent = v.toFixed(2); }
@@ -1164,7 +1176,7 @@ $('btnStart').onclick = async () => {
     if (lenses.triple || lenses.dualWide) { try { await openCamera(); } catch (e) {} } // 换成多镜头虚拟相机，变焦才平滑
     renderLenses();
     view = makeGL(viewCv, false);
-    setTimeout(updateSwatches, 800); setInterval(updateSwatches, 2500);
+    setTimeout(updateSwatches, 1500); setInterval(updateSwatches, 4000);
     $('start').hidden = true;
     requestAnimationFrame(frame);
     loadModels();
