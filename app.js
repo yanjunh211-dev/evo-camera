@@ -20,6 +20,7 @@ const I18N = {
     import: '从相册导入', photo: '拍照', video: '录像', importing: '正在处理照片…', importFail: '这张照片打不开', noRecord: '这个浏览器不支持录像', videoNote: '带滤镜的视频',
     scanning: 'AI 正在构图…', alignMove: (p) => '手机' + p.join('、') + '移，对齐取景框', closer2: '靠近一点，或点「放大对齐」', backoff: '后退一点', fit: '放大对齐', altBtn: '换一个构图',
     vCenter: '居中', vClose: '特写', vHalf: '半身', vFull: '全身', vLoose: '宽松', vThirdL: '左三分', vThirdR: '右三分', vSpaceL: '左侧留白', vSpaceR: '右侧留白', vLeftTop: '左上三分点', vRightTop: '右上三分点', vLeftBottom: '左下三分点', vRightBottom: '右下三分点',
+    optHQ: '高清拍照', optHQSub: '拍照时切到最高分辨率（约 1200 万像素），按下快门后要等一下',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
     move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
     ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人像居中略偏上', rulePerson: '远景人物放三分线', rulePersonBig: '人物居中', ruleGroup: '多人合影整体居中', ruleAnimal: '动物放三分线', ruleVehicle: '交通工具放三分线', ruleFood: '静物居中', ruleTall: '竖长主体居中', ruleThirds: '三分点', pts: '分',
@@ -44,6 +45,7 @@ const I18N = {
     import: 'Import from Photos', photo: 'Photo', video: 'Video', importing: 'Processing photo…', importFail: 'Couldn’t open this photo', noRecord: 'This browser can’t record video', videoNote: 'Video with filter',
     scanning: 'AI is framing…', alignMove: (p) => 'Move ' + p.join(' and ') + ' to fit the frame', closer2: 'Move closer, or tap “Zoom to fit”', backoff: 'Step back a little', fit: 'Zoom to fit', altBtn: 'Try another framing',
     vCenter: 'centered', vClose: 'close-up', vHalf: 'half body', vFull: 'full body', vLoose: 'loose', vThirdL: 'left third', vThirdR: 'right third', vSpaceL: 'space on right', vSpaceR: 'space on left', vLeftTop: 'upper-left third', vRightTop: 'upper-right third', vLeftBottom: 'lower-left third', vRightBottom: 'lower-right third',
+    optHQ: 'High-res photos', optHQSub: 'Switches to full resolution (about 12 MP) when you shoot; takes a moment',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
     move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
     ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'portrait, centered a bit high', rulePerson: 'distant person on a third', rulePersonBig: 'person centered', ruleGroup: 'group centered', ruleAnimal: 'animal on a third', ruleVehicle: 'vehicle on a third', ruleFood: 'still life centered', ruleTall: 'tall subject centered', ruleThirds: 'thirds point', pts: ' pts',
@@ -126,7 +128,7 @@ const state = {
   autoShoot: false,
   facing: 'environment',
   grid: true, level: true, crop: true, flipLevel: false,
-  strength: 1, dateStamp: false, border: false,
+  strength: 1, dateStamp: false, border: false, hq: true,
   cap: 'photo',
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
 };
@@ -208,6 +210,9 @@ const video = document.createElement('video');
 video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
 let stream = null, view = null;
 let lenses = {}, teleX = 5, torchOK = false;
+// 取景用 1920×1440（4:3，和照片传感器比例一致，视野完整）；拍照时临时切到 4032×3024 取一张高清帧
+const PREVIEW_RES = { width: { ideal: 1920 }, height: { ideal: 1440 } };
+const PHOTO_RES = { width: { ideal: 4032 }, height: { ideal: 3024 } };
 // hw：用系统的多镜头虚拟相机 + 硬件变焦时，切换镜头是平滑的，不用重开相机
 let hw = null; // { min, max, ultra }，ultra 表示变焦 1.0 对应超广角
 const MAX_ZOOM = 25; // 和 iPhone 原相机一样最多 25×
@@ -230,12 +235,12 @@ async function openCamera() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
   const multi = state.facing === 'environment' && !lenses.noHw ? (lenses.triple || lenses.dualWide) : null;
   const lensId = multi || (state.facing === 'environment' && state.lens !== 'wide' ? lenses[state.lens] : (state.facing === 'environment' ? lenses.wide : null));
-  const v = { width: { ideal: 1920 }, height: { ideal: 1920 } };
+  const v = { ...PREVIEW_RES };
   if (lensId) v.deviceId = { exact: lensId }; else v.facingMode = state.facing;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: v }); }
   catch (e) {
     if (!lensId) throw e;
-    state.lens = 'wide'; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: state.facing, width: { ideal: 1920 }, height: { ideal: 1920 } } });
+    state.lens = 'wide'; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: state.facing, ...PREVIEW_RES } });
   }
   const track = stream.getVideoTracks()[0];
   const caps = track.getCapabilities ? track.getCapabilities() : {};
@@ -419,9 +424,9 @@ async function fireShot() {
   if (state.flash === 'on') {
     if (state.facing === 'user') { // 前摄：用白屏补光
       const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '1';
-      await new Promise((r) => setTimeout(r, 350)); capture(); fl.style.transition = 'opacity .3s'; fl.style.opacity = '0'; return;
+      await new Promise((r) => setTimeout(r, 350)); await capture(); fl.style.transition = 'opacity .3s'; fl.style.opacity = '0'; return;
     }
-    if (torchOK) { await setTorch(true); await new Promise((r) => setTimeout(r, 700)); capture(); setTorch(false); return; }
+    if (torchOK) { await setTorch(true); await new Promise((r) => setTimeout(r, 700)); await capture(); setTorch(false); return; }
   }
   capture();
 }
@@ -447,7 +452,7 @@ function layout() {
   for (const c of [viewCv, ov]) {
     Object.assign(c.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
     // 取景画面不需要超过 1.5 倍像素，也不超过相机本身的分辨率
-    const d = c === viewCv ? Math.min(1.5, dpr, vw / box.w) : dpr;
+    const d = c === viewCv ? Math.max(1, Math.min(3, window.devicePixelRatio || 1, vw / box.w)) : dpr;
     c.width = Math.round(box.w * d); c.height = Math.round(box.h * d);
   }
 }
@@ -884,22 +889,52 @@ function drawOverlay(ts) {
 // ---------- 拍照与 AI 裁剪 ----------
 let captureGL = null, lastShots = null, reviewIdx = 1;
 const gallery = []; let galIdx = -1; // 本次拍摄的照片和视频（只在内存里，刷新后清空）
-function capture() {
-  if (!video.videoWidth) return;
-  const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
+const nextVideoFrame = () => new Promise((r) => (hasRVFC ? video.requestVideoFrameCallback(() => r()) : setTimeout(r, 40)));
+let capturing = false;
+async function grabHQ() {
+  // 临时把相机切到最高分辨率，等新尺寸的画面到了再拍；失败就用当前画面
+  const track = stream && stream.getVideoTracks()[0]; if (!track || !state.hq) return false;
+  const w0 = video.videoWidth * video.videoHeight;
+  try {
+    await track.applyConstraints({ ...PHOTO_RES });
+    const t0 = performance.now();
+    while (video.videoWidth * video.videoHeight <= w0 && performance.now() - t0 < 1500) await nextVideoFrame();
+    await nextVideoFrame(); await nextVideoFrame(); // 等自动曝光稳定一下
+    return video.videoWidth * video.videoHeight > w0;
+  } catch (e) { return false; }
+}
+async function restorePreview(changed) {
+  if (!changed) return;
+  const track = stream.getVideoTracks()[0];
+  try { await track.applyConstraints({ ...PREVIEW_RES }); } catch (e) {}
+  if (hw) applyHwZoom(state.zoom);
+  if (state.flash === 'torch') setTorch(true);
+  layout();
+}
+async function capture() {
+  if (!video.videoWidth || capturing) return;
+  capturing = true;
   const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '0.7';
   requestAnimationFrame(() => { fl.style.transition = 'opacity .25s'; fl.style.opacity = '0'; });
+  const shotSub0 = subject ? { ...subject } : null, shotTarget0 = target ? { ...target } : null;
+  const changed = await grabHQ();
+  if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
+  try { captureFrame(shotSub0, shotTarget0); } finally { capturing = false; restorePreview(changed); }
+}
+function captureFrame(shotSub0, shotTarget0) {
+  const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
   const cv = document.createElement('canvas'); cv.width = vw; cv.height = vh;
   if (!captureGL || captureGL.canvas.width !== vw || captureGL.canvas.height !== vh) captureGL = makeGL(cv, true);
   captureGL.draw(video, vw, vh, state.facing === 'user', cropUV(r));
   const full = captureGL.canvas;
-  const shotSub = subject ? { ...subject } : null, shotTarget = target ? { ...target } : null;
+  const shotSub = shotSub0, shotTarget = shotTarget0;
   const shotTilt = state.level && tilt != null ? tilt * (state.flipLevel ? -1 : 1) : 0;
   const orig = document.createElement('canvas'); orig.width = vw; orig.height = vh; orig.getContext('2d').drawImage(full, 0, 0);
   let ai = null, note = '';
   if (state.crop) ({ canvas: ai, note } = aiCrop(orig, shotSub, shotTarget, shotTilt, shotTarget && shotTarget.s));
   const o2 = finishPhoto(orig), a2 = ai ? finishPhoto(ai) : null;
   Promise.all([toBlob(o2), a2 ? toBlob(a2) : null]).then(([o, a]) => {
+    for (const c of [orig, ai, o2, a2]) if (c) { c.width = 0; c.height = 0; } // 及时释放大画布，iOS 对画布内存很紧
     addToGallery({ type: 'photo', orig: o, ai: a, note });
     if (!state.autoShoot) openReview();
   });
@@ -925,7 +960,7 @@ function finishPhoto(cv) {
   }
   return out;
 }
-const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
 
 function aiCrop(src, sub, tgt, tiltDeg, frameS) {
   const W = src.width, H = src.height;
@@ -1081,6 +1116,7 @@ function buildUI() {
   syncSliders();
   $('s_strength').oninput = (e) => { state.strength = +e.target.value; $('o_strength').textContent = Math.round(state.strength * 100) + '%'; };
   $('optDate').onchange = (e) => { state.dateStamp = e.target.checked; };
+  $('optHQ').onchange = (e) => { state.hq = e.target.checked; };
   $('optBorder').onchange = (e) => { state.border = e.target.checked; };
   document.querySelectorAll('.modes button').forEach((b) => b.onclick = () => {
     state.mode = b.dataset.mode; plan = null; fsm = null; fgoal = null; if (lock && lock.auto) lock = null; document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
