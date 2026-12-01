@@ -157,8 +157,6 @@ void main(){
     c = c * 0.96 - 0.03 * c * c;
     c = mix(c, c * c * (3.0 - 2.0 * c), 0.15);
     c = pow(max(c, 0.0), vec3(1.08)); // 中间调再压一点（室内对比苹果原片明显偏亮）
-    // 网页拿到的相机画面本身偏绿（量过白色/灰色区域：红比绿少约 6%、蓝少约 4%），这里压一点绿，让白墙天花板回到中性
-    c *= vec3(1.04, 0.975, 1.01);
     float bl = dot(c, vec3(0.299, 0.587, 0.114));
     c = mix(vec3(bl), c, 1.02);
     // 向 iPhone 原相机靠：每个通道一条明暗曲线（用同一场景"我们的原片 vs 苹果原片"拟合：中间调压暗、通透、天空回到蓝色）
@@ -278,7 +276,32 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // 学到的值都限制在小范围内，防止一次拍偏（手指挡镜头、换场景、曝光没稳）把取景带歪
 const fixGain = (v) => v.map((g) => clampN(+g || 1, 0.9, 1.12));
 const fixLook = (v) => [clampN(+v[0] || 1, 0.94, 1.12), clampN(+v[1] || 1, 0.95, 1.25)];
-let previewGain = (() => { try { const v = JSON.parse(localStorage.getItem('evo.pgain4')); if (Array.isArray(v) && v.length === 3) return fixGain(v); } catch (e) {} return [1.0, 1.0, 0.99]; })();
+// previewGain 现在由自动白平衡实时计算：网页拿到的相机画面每次偏色不一样（有时偏绿、有时正常），固定校正会一会儿绿一会儿粉
+let previewGain = [1, 1, 1];
+const awbCv = document.createElement('canvas'); awbCv.width = 48; awbCv.height = 36;
+const awbCtx = awbCv.getContext('2d', { willReadFrequently: true });
+let lastAwb = 0;
+function autoWB(ts) {
+  if (ts - lastAwb < 400 || capturing || !video.videoWidth) return; lastAwb = ts;
+  let d; try { const r = srcRect(); awbCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, 48, 36); d = awbCtx.getImageData(0, 0, 48, 36).data; } catch (e) { return; }
+  // 找画面里接近白色/灰色的地方（不太暗、不过曝、颜色很淡），看它们偏哪个颜色
+  let R = 0, G = 0, B = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx < 40 || mx > 245 || (mx - mn) / mx > 0.2) continue;
+    R += r; G += g; B += b; n++;
+  }
+  let t = [1, 1, 1];
+  if (n > 40) {
+    // 只抵消 70% 的偏色，留一点环境光的味道（苹果原相机室内也会留一点暖）
+    const gr = Math.pow(G / R, 0.7), gb = Math.pow(G / B, 0.7);
+    t = [clampN(gr, 0.9, 1.12), 1, clampN(gb, 0.9, 1.12)];
+    const L = 0.299 * t[0] + 0.587 + 0.114 * t[2]; t = t.map((v) => v / L);
+  }
+  const k = previewGain[0] === 1 && previewGain[2] === 1 ? 1 : 0.2; // 第一次直接到位，之后慢慢跟，避免画面颜色跳
+  previewGain = previewGain.map((g, i) => g + (t[i] - g) * k);
+  newVideoFrame = true;
+}
 // 除了颜色，高清帧的对比度和饱和度也和取景不同：一起学，取景按 [对比, 饱和] 校正
 let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook4')); if (Array.isArray(v) && v.length === 2) return fixLook(v); } catch (e) {} return [1.0, 1.03]; })();
 const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
@@ -1139,7 +1162,7 @@ function renderView() {
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
-  stepAf(ts); watchCamera(ts);
+  stepAf(ts); watchCamera(ts); autoWB(ts);
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   if (newVideoFrame || !hasRVFC) renderView();
