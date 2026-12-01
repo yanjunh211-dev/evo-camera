@@ -107,7 +107,7 @@ const PARAMS = [
 const NO_SPLIT = [0, 0, 0, 0, 0, 0, 0];
 const PRESETS = [
   // 原片：偏自然真实，不加任何风格（只有所有画面共用的轻微校准）
-  { p: { sharpness: 0.25 } }, // 原片：只加一点锐化，清晰但不生硬
+  { p: {} }, // 原片：第一版，原样不加工
   // 2026-12-01 用户要求删掉其他滤镜，之后按要求一个一个加：新滤镜在这里加一行 { p: {...} }，并在 I18N 里加 p1、p2… 的中英文名
 
 ];
@@ -148,16 +148,7 @@ void main(){
     vec3 blur = (texture2D(tex, tuv + vec2(px.x, 0.0)).rgb + texture2D(tex, tuv - vec2(px.x, 0.0)).rgb + texture2D(tex, tuv + vec2(0.0, px.y)).rgb + texture2D(tex, tuv - vec2(0.0, px.y)).rgb) * 0.25;
     c += (c - blur) * sharpness * 1.6;
   }
-  // 原片：只做人眼会做的事（局部适应）。暗处自动看清、亮处不发白，颜色本身不加工，白平衡交给 autoWB
-  if (base > 0.0) {
-    vec3 LW = vec3(0.299, 0.587, 0.114);
-    float Ll = dot(texture2D(ltex, tuv).rgb, LW);   // 周围区域平均亮度（64×48 小图放大）
-    float Lm = 0.5 * dot(c, LW) + 0.5 * Ll;         // 像素自身和周围各半，避免边缘光晕
-    c *= clamp(pow(0.42 / max(Lm, 0.02), 0.25), 0.8, 1.6); // 像眼睛一样：暗的区域放大、亮的区域收回（等比例缩放，色相饱和度不变）
-    c = c / (1.0 + max(c - 0.85, vec3(0.0)) * 2.0); // 高光柔和滚降，白墙不过曝
-    c = clamp((c - 0.5) * 1.08 + 0.5, 0.0, 1.0);    // 轻微反差，让画面通透
-    o = c;
-  }
+  // 原片：回到第一版，相机画面原样输出，不做任何调色（base 保留给以后用）
   // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
   if (halation > 0.0) {
     vec2 hr = crop.zw * vec2(res.y / res.x, 1.0) * 0.009;
@@ -1154,7 +1145,7 @@ function renderView() {
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
-  stepAf(ts); watchCamera(ts); autoWB(ts);
+  stepAf(ts); watchCamera(ts); // autoWB(ts) 暂停：第一版原片不做自动白平衡
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   if (newVideoFrame || !hasRVFC) renderView();
