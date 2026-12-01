@@ -9,7 +9,7 @@ const I18N = {
     brand: '相机', intro: '实时识别画面主体，告诉你镜头往哪边移，构图到位就变绿。拍完还会自动扶正、裁剪出一张 AI 构图版。',
     open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 自动', modeThirds: '三分法', modeCenter: '居中', modeOff: '关',
     flip: '切换前后摄像头', filtersLabel: '滤镜', lastPhoto: '查看上一张', shoot: '拍照', autoShoot: '构图到位自动拍', adjust: '参数调节', done: '完成',
-    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
+    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', evTip: '上下滑动调曝光', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
@@ -34,7 +34,7 @@ const I18N = {
     brand: ' Camera', intro: 'Finds the subject in real time, tells you which way to move, and turns green when the framing is right. After each shot it also saves a straightened, AI-cropped version.',
     open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI auto', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off',
     flip: 'Switch camera', filtersLabel: 'Filters', lastPhoto: 'Last photo', shoot: 'Take photo', autoShoot: 'Shoot when framed', adjust: 'Adjust', done: 'Done',
-    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
+    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', evTip: 'Swipe up or down to adjust exposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
@@ -140,7 +140,7 @@ const state = {
   mode: 'auto',
   autoShoot: false,
   facing: 'environment',
-  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true,
+  grid: true, level: true, crop: true, flipLevel: false, autoFrame: true, ev: 0, sound: true, histo: false,
   strength: 1, dateStamp: false, border: false, hq: true,
   cap: 'photo',
   ratio: '3:4', zoom: 1, dzoom: 1, lens: 'wide', flash: 'off', timer: 0,
@@ -241,6 +241,7 @@ function makeGL(canvas, preserve) {
       const c = crop || [0, 0, 1, 1]; gl.uniform4f(u.crop, c[0], c[1], c[2], c[3]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
       for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
+      if (!params) gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); // 取景和拍照都带上滑动调的曝光
       gl.uniform1f(u.strength, strength ?? state.strength);
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       gl.uniform1f(u.seed, (performance.now() % 1000) / 100);
@@ -536,13 +537,31 @@ async function fireShot() {
 }
 // 双指缩放
 let pinch = null, pinchedAt = 0;
-function onTouchStart(e) { if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom, zz: state.zoom }; } }
+// 单指在取景上上下滑：调曝光（横拿时按用户的上下）
+let evDrag = null, evDragAt = 0, evHide = 0;
+function showEv() {
+  const el = $('evBadge'); clearTimeout(evHide); el.hidden = false;
+  el.textContent = '☀ ' + (state.ev > 0 ? '+' : state.ev < 0 ? '−' : '±') + Math.abs(state.ev).toFixed(1);
+  el.classList.toggle('on', Math.abs(state.ev) > 0.05);
+  if (!evDrag) evHide = setTimeout(() => { if (Math.abs(state.ev) < 0.05) el.hidden = true; }, 1500);
+}
+function onTouchStart(e) {
+  if (e.touches.length === 1 && !e.target.closest('#lenses, #planbar, #engine, #evBadge')) { const t0 = e.touches[0]; evDrag = { x: t0.clientX, y: t0.clientY, ev: state.ev, on: false }; }
+  else evDrag = null;
+  if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom, zz: state.zoom }; } }
 function onTouchMove(e) {
+  if (evDrag && e.touches.length === 1) {
+    const t0 = e.touches[0], dx = t0.clientX - evDrag.x, dy = t0.clientY - evDrag.y, o = userOri();
+    const up = o === 90 ? dx : o === -90 ? -dx : -dy, side = o ? dy : dx; // 用户方向的"往上"距离
+    if (!evDrag.on && Math.abs(up) > 14 && Math.abs(up) > Math.abs(side) * 1.5) evDrag.on = true;
+    if (evDrag.on) { e.preventDefault(); state.ev = Math.max(-2, Math.min(2, Math.round((evDrag.ev + up / 120) * 10) / 10)); evDragAt = performance.now(); newVideoFrame = true; showEv(); }
+    return;
+  }
   if (!pinch || e.touches.length !== 2) return; e.preventDefault();
   const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   showDial(true); liveZoom(pinch.zz * d / pinch.d);
 }
-function onTouchEnd(e) { if (pinch && e.touches.length < 2) { pinch = null; pinchedAt = performance.now(); showDial(false); if (!hw) setZoom(state.zoom); } }
+function onTouchEnd(e) { if (evDrag) { if (evDrag.on) { evDragAt = performance.now(); evDrag = null; showEv(); } evDrag = null; } if (pinch && e.touches.length < 2) { pinch = null; pinchedAt = performance.now(); showDial(false); if (!hw) setZoom(state.zoom); } }
 
 // 取景画布按视频比例完整显示（所见即所拍）
 const stage = $('stage'), viewCv = $('view'), ov = $('overlay'), octx = ov.getContext('2d');
@@ -830,6 +849,7 @@ function detect(ts) {
 }
 
 function onTap(e) {
+  if (performance.now() - evDragAt < 400) return;
   if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
@@ -895,7 +915,8 @@ function frame(ts) {
   stepAf(ts);
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
-  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
+  let drew = false;
+  if (viewCv.width && view && (newVideoFrame || !hasRVFC)) { newVideoFrame = false; drew = true; const r = srcRect(); view.draw(video, r.sw, r.sh, state.facing === 'user', cropUV(r)); if (rec) rec.gl.draw(video, rec.cv.width, rec.cv.height, state.facing === 'user', cropUV(r)); }
   const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
   if (aiOn) sendFrame(ts);
   if (aiOn && ts - lastDet > 60 && ts > reframeUntil) {
@@ -904,9 +925,23 @@ function frame(ts) {
     updatePlan(ts);
   }
   if (!aiOn) { if (plan || afBase != null) resetFrame(state.cap !== 'video'); subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; }
+  if (state.histo && drew && ts - lastHisto > 250) { lastHisto = ts; drawHisto(); }
   if (ts - lastOverlay > 15) { lastOverlay = ts; drawOverlay(ts); } // ProMotion 120Hz 下也只画 60 帧
 }
-let lastOverlay = 0;
+let lastOverlay = 0, lastHisto = 0;
+// 直方图：从取景画面缩到 64×48 统计亮度（滤镜后的效果，画在右上角）
+const hiCv = document.createElement('canvas'); hiCv.width = 64; hiCv.height = 48;
+const hiCtx = hiCv.getContext('2d', { willReadFrequently: true });
+function drawHisto() {
+  const el = $('histo'); if (!viewCv.width) return; el.hidden = false;
+  hiCtx.drawImage(viewCv, 0, 0, 64, 48);
+  const d = hiCtx.getImageData(0, 0, 64, 48).data, bins = new Float32Array(48);
+  for (let i = 0; i < d.length; i += 4) bins[Math.min(47, ((d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 256 * 48) | 0)]++;
+  const x = el.getContext('2d'), W = el.width, H = el.height, mx = Math.max(...bins) || 1;
+  x.clearRect(0, 0, W, H); x.fillStyle = 'rgba(255,255,255,0.85)'; x.beginPath(); x.moveTo(0, H);
+  for (let i = 0; i < 48; i++) x.lineTo(i / 47 * W, H - Math.sqrt(bins[i] / mx) * (H - 2));
+  x.lineTo(W, H); x.closePath(); x.fill();
+}
 
 // ---------- AI 构图：建议取景框 ----------
 // 思路：AI 根据主体给出几种推荐取景（特写 / 半身 / 三分…），把推荐取景画成一个跟着主体走的框，
@@ -1098,9 +1133,25 @@ async function restorePreview(changed) {
   if (state.flash === 'torch') setTorch(true);
   layout();
 }
+// 快门声：用 Web Audio 合成一声短促的机械快门（静音键打开时 iPhone 不出声）
+let actx = null;
+function shutterSound() {
+  if (!state.sound) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const now = actx.currentTime, len = Math.floor(actx.sampleRate * 0.09);
+    const buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) { const t = i / actx.sampleRate; d[i] = (Math.random() * 2 - 1) * (Math.exp(-t * 90) + 0.5 * Math.exp(-Math.abs(t - 0.055) * 160)); }
+    const src = actx.createBufferSource(); src.buffer = buf;
+    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.8;
+    const g = actx.createGain(); g.gain.value = 0.55;
+    src.connect(f).connect(g).connect(actx.destination); src.start(now);
+  } catch (e) {}
+}
 async function capture() {
   if (!video.videoWidth || capturing) return;
   capturing = true;
+  shutterSound();
   const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '0.7';
   requestAnimationFrame(() => { fl.style.transition = 'opacity .25s'; fl.style.opacity = '0'; });
   const shotSub0 = subject ? { ...subject } : null, shotTarget0 = target ? { ...target } : null;
@@ -1180,6 +1231,7 @@ function aiCrop(src, sub, tgt, tiltDeg, frameS) {
 
 function addToGallery(item) {
   gallery.push(item); galIdx = gallery.length - 1; lastShots = item;
+  const th = $('thumb'); th.classList.remove('pop'); void th.offsetWidth; th.classList.add('pop'); // 缩略图弹一下
   if (item.type === 'photo') { $('thumb').style.backgroundImage = `url(${URL.createObjectURL(item.ai || item.orig)})`; $('thumb').textContent = ''; }
   else { $('thumb').style.backgroundImage = ''; $('thumb').textContent = '▶'; }
 }
@@ -1338,7 +1390,9 @@ function buildUI() {
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
   $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; af = { z: 1, px: 0, py: 0 }; afGoal = null; afBase = null; plan = null; fsm = null; fgoal = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
-  for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
+  for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame'], ['optSound', 'sound']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
+  $('evBadge').onclick = () => { state.ev = 0; newVideoFrame = true; showEv(); };
+  $('optHisto').onchange = (e) => { state.histo = e.target.checked; $('histo').hidden = !state.histo; };
   $('revClose').onclick = () => { $('review').hidden = true; };
   $('tabAi').onclick = () => { reviewIdx = 1; showReview(); };
   $('tabOrig').onclick = () => { reviewIdx = 0; showReview(); };

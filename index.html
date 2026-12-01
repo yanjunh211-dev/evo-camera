@@ -191,6 +191,10 @@
     #planbar { top: 44px; }
     #lenses { bottom: 12px; }
   }
+  #evBadge { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(20,20,18,0.55); color: #ffd25a; font-family: var(--mono); font-size: 13px; font-weight: 600; pointer-events: auto; }
+  #histo { position: absolute; right: 10px; bottom: 40px; width: 96px; height: 44px; border-radius: 6px; background: rgba(20,20,18,0.35); }
+  #thumb.pop { animation: pop .35s var(--ease); }
+  @keyframes pop { 0% { transform: rotate(var(--rot)) scale(0.6); } 60% { transform: rotate(var(--rot)) scale(1.12); } 100% { transform: rotate(var(--rot)) scale(1); } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -239,6 +243,8 @@
       <div id="countdown" hidden></div>
       <div id="toast" hidden></div>
       <div id="recTime" hidden></div>
+      <div id="evBadge" hidden></div>
+      <canvas id="histo" width="96" height="44" hidden></canvas>
     </div>
     <canvas id="dial" hidden></canvas>
     <div id="lenses" role="group" data-i18n-label="zoom"></div>
@@ -279,6 +285,8 @@
   <div class="toggle"><label for="optGrid" data-i18n="optGrid"></label><input type="checkbox" id="optGrid" checked></div>
   <div class="toggle"><label for="optLevel" data-i18n="optLevel"></label><input type="checkbox" id="optLevel" checked></div>
   <div class="toggle"><label for="optHQ"><span data-i18n="optHQ"></span><small data-i18n="optHQSub"></small></label><input type="checkbox" id="optHQ" checked></div>
+  <div class="toggle"><label for="optHisto"><span data-i18n="optHisto"></span><small data-i18n="optHistoSub"></small></label><input type="checkbox" id="optHisto"></div>
+  <div class="toggle"><label for="optSound"><span data-i18n="optSound"></span></label><input type="checkbox" id="optSound" checked></div>
   <div class="toggle"><label for="optAutoFrame"><span data-i18n="optAutoFrame"></span><small data-i18n="optAutoFrameSub"></small></label><input type="checkbox" id="optAutoFrame" checked></div>
   <div class="toggle"><label for="optCrop"><span data-i18n="optCrop"></span><small data-i18n="optCropSub"></small></label><input type="checkbox" id="optCrop" checked></div>
   <div class="toggle"><label for="optFlipLevel"><span data-i18n="optFlip"></span><small data-i18n="optFlipSub"></small></label><input type="checkbox" id="optFlipLevel"></div>
