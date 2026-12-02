@@ -170,12 +170,12 @@
   /* 开场动画：一个光点长成细圆环，无限丝带沿着自己的轨迹画出来，然后整屏淡出（颜色跟随浅色/深色主题） */
   #intro { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); transition: opacity .5s ease; }
   #intro.out { opacity: 0; pointer-events: none; }
-  #intro .imark { position: relative; width: min(62vw, 270px); aspect-ratio: 845 / 440; display: grid; place-items: center; }
-  #intro .iring { position: absolute; width: 64%; aspect-ratio: 1; border: 1.5px solid var(--muted); border-radius: 50%; transform: scale(0.02); opacity: 0; animation: iring 1.5s cubic-bezier(.3,.7,.2,1) .15s forwards; }
-  #intro img { position: relative; width: 100%; height: auto; -webkit-mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); -webkit-mask-size: 260% 100%; mask-size: 260% 100%; -webkit-mask-position: 100% 0; mask-position: 100% 0; filter: blur(6px); animation: iwipe 1.05s cubic-bezier(.45,.1,.25,1) .7s forwards; }
+  #intro .imark { position: relative; width: min(30vw, 130px); aspect-ratio: 845 / 440; display: grid; place-items: center; }
+  #intro .iring { position: absolute; width: 64%; aspect-ratio: 1; border: 1px solid var(--muted); border-radius: 50%; transform: scale(0.02); opacity: 0; animation: iring 1.5s cubic-bezier(.3,.7,.2,1) .15s forwards; }
+  #intro img { position: relative; width: 100%; height: auto; -webkit-mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); -webkit-mask-size: 260% 100%; mask-size: 260% 100%; -webkit-mask-position: 100% 0; mask-position: 100% 0; filter: blur(3px); animation: iwipe 1.05s cubic-bezier(.45,.1,.25,1) .7s forwards; }
   #intro .ifoot { position: absolute; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center; font-size: 10px; line-height: 1.5; letter-spacing: .08em; color: var(--muted); opacity: 0; animation: ifade .6s ease .5s forwards; }
   @keyframes iwipe { to { -webkit-mask-position: 0 0; mask-position: 0 0; filter: blur(0); } }
-  @keyframes iring { 0% { opacity: 1; transform: scale(0.02); border-width: 4px; } 30% { opacity: 1; transform: scale(1); border-width: 1.5px; } 70% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.15); } }
+  @keyframes iring { 0% { opacity: 1; transform: scale(0.02); border-width: 3px; } 30% { opacity: 1; transform: scale(1); border-width: 1px; } 70% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.15); } }
   @keyframes ifade { to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { #intro .iring, #intro img, #intro .ifoot { animation-duration: .01s; animation-delay: 0s; } }
   .brandmark { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 6px 22px rgba(90,40,20,0.14); }
