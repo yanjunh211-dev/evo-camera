@@ -2096,7 +2096,7 @@ function buildUI() {
   $('revNext').onclick = () => openReview(Math.min(gallery.length - 1, galIdx + 1));
   $('btnImport').onclick = () => $('fileImport').click();
   document.querySelectorAll('.tool[data-tool]').forEach((b) => (b.onclick = () => (b.dataset.tool === 'mode' ? cycleMode() : openTool(b.dataset.tool))));
-  $('btnFilter').onclick = () => { openTool('filter'); setTimeout(updateSwatches, 50); };
+  $('btnFilter').onclick = () => { openTool('filter'); updateSwatches(); };
   $('evSlider').oninput = (e) => { state.ev = +e.target.value; newVideoFrame = true; showEv(); };
   $('wbSlider').oninput = (e) => { state.wb = +e.target.value; newVideoFrame = true; syncTools(); };
   $('evSlider').ondblclick = () => { state.ev = 0; newVideoFrame = true; showEv(); };
@@ -2130,17 +2130,24 @@ let swatchGL = null;
 // 先把画面缩成 100×100 小图，再每帧只渲染一款滤镜，避免一次性 17 次全尺寸上传造成卡顿
 const swSrc = document.createElement('canvas'); swSrc.width = 100; swSrc.height = 100;
 let swQueue = 0;
+// 滤镜缩略图改为静态：用一张内置的小样图（天空、太阳、山、草地）套每款滤镜渲染一次，不再实时读取取景画面（之前会拖慢取景）
+let swDone = false;
+function drawSample(c) {
+  const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 62);
+  sky.addColorStop(0, '#7fb2e5'); sky.addColorStop(1, '#f2d7b0'); g.fillStyle = sky; g.fillRect(0, 0, 100, 100);
+  g.fillStyle = '#ffe9b8'; g.beginPath(); g.arc(70, 40, 11, 0, 6.283); g.fill();
+  g.fillStyle = '#6f8f6a'; g.beginPath(); g.moveTo(0, 66); g.quadraticCurveTo(30, 44, 58, 62); g.quadraticCurveTo(80, 52, 100, 60); g.lineTo(100, 100); g.lineTo(0, 100); g.fill();
+  g.fillStyle = '#c96442'; g.fillRect(22, 70, 12, 16); g.fillStyle = '#3f5a3c'; g.fillRect(0, 84, 100, 16);
+}
 function updateSwatches() {
-  if (!video.videoWidth || rec || swQueue) return;
-  const listOpen = $('filters').offsetParent !== null; // 滤镜条收起时只更新右下角的滤镜圆标
+  if (swDone || swQueue) return;
   try {
     if (!swatchGL) { const c = document.createElement('canvas'); c.width = 100; c.height = 100; swatchGL = makeGL(c, true); }
-    const r = srcRect(), m = Math.min(r.sw, r.sh);
-    swSrc.getContext('2d').drawImage(video, r.sx + (r.sw - m) / 2, r.sy + (r.sh - m) / 2, m, m, 0, 0, 100, 100);
-    const btns = [...$('filters').children]; let i = listOpen ? 0 : state.preset; swQueue = 1;
+    drawSample(swSrc);
+    const btns = [...$('filters').children]; let i = 0; swQueue = 1;
     const step = () => {
-      if (i >= btns.length || (!listOpen && i !== state.preset)) { swQueue = 0; syncFilterDot(); return; }
-      swatchGL.draw(swSrc, 100, 100, state.facing === 'user', [0, 0, 1, 1], presetParams(i), 1, true);
+      if (i >= btns.length) { swQueue = 0; swDone = true; syncFilterDot(); return; }
+      swatchGL.draw(swSrc, 100, 100, false, [0, 0, 1, 1], presetParams(i), 1, false);
       btns[i].firstChild.getContext('2d').drawImage(swatchGL.canvas, 0, 0); i++;
       requestAnimationFrame(step);
     };
@@ -2167,7 +2174,7 @@ async function startCamera(fromTap) {
     if (lenses.triple || lenses.dualWide) { try { await openCamera(); } catch (e) {} } // 换成多镜头虚拟相机，变焦才平滑
     renderLenses();
     view = makeGL(viewCv, false);
-    setTimeout(updateSwatches, 1500); setInterval(updateSwatches, 4000);
+    setTimeout(updateSwatches, 300);
     $('start').hidden = true; camStarted = true;
     requestAnimationFrame(frame);
     loadModels();
