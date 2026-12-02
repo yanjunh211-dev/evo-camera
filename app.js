@@ -821,12 +821,14 @@ function onMotion(e) {
   let dev = a - Math.round(a / 90) * 90;
   tilt = tilt == null ? dev : tilt * 0.8 + dev * 0.2;
 }
+let motionOn = false;
 async function enableMotion() {
+  if (motionOn) return;
   try {
     if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
       const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') return;
     }
-    addEventListener('devicemotion', onMotion);
+    motionOn = true; addEventListener('devicemotion', onMotion);
   } catch (e) { /* 拒绝或不支持时不显示水平仪 */ }
 }
 
@@ -2153,9 +2155,11 @@ buildUI();
 applyLang();
 document.querySelectorAll('[data-seg]').forEach((seg) => seg.querySelectorAll('button').forEach((b) => b.onclick = () => setPref(seg.dataset.seg, b.dataset.v)));
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', syncSegs);
-$('btnStart').onclick = async () => {
-  const err = $('startErr'); err.hidden = true;
-  enableMotion(); // 必须在点击里请求，iOS 才会弹权限
+// 开场动画后直接进入相机（相机在动画期间就开始打开）；打不开时才显示开始页和按钮
+let camStarted = false;
+async function startCamera(fromTap) {
+  if (camStarted) return; const err = $('startErr'); err.hidden = true;
+  if (fromTap) enableMotion(); // 水平仪的权限必须在点击里请求，iOS 才会弹；自动进入时改为第一次触摸屏幕时请求
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('needHttps'));
     await openCamera();
@@ -2164,11 +2168,14 @@ $('btnStart').onclick = async () => {
     renderLenses();
     view = makeGL(viewCv, false);
     setTimeout(updateSwatches, 1500); setInterval(updateSwatches, 4000);
-    $('start').hidden = true;
+    $('start').hidden = true; camStarted = true;
     requestAnimationFrame(frame);
     loadModels();
   } catch (e) {
     err.textContent = (e.name === 'NotAllowedError' ? t('noPerm') : t('openFail') + e.message);
-    err.hidden = false;
+    err.hidden = false; $('start').classList.remove('auto');
   }
-};
+}
+$('btnStart').onclick = () => startCamera(true);
+document.addEventListener('touchend', () => enableMotion(), { once: true });
+startCamera(false);

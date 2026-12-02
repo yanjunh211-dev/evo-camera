@@ -185,6 +185,7 @@
   #start p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.65; max-width: 26em; }
   #btnStart { padding: 14px 36px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 17px; }
   #start .err { color: var(--warn); }
+  #start.auto > * { visibility: hidden; } /* 自动进入相机时开始页只是空白底，打不开相机才显示内容 */
   .startopts { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px; }
   .finder { width: 112px; height: 112px; position: relative; }
   .finder i { position: absolute; width: 22px; height: 22px; border-color: var(--fg); border-style: solid; }
@@ -417,7 +418,7 @@
     function out() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 520); }
     setTimeout(out, 1900); el.addEventListener('click', out); })();
 </script>
-<div id="start">
+<div id="start" class="auto">
   <div class="startopts">
     <div class="seg" data-seg="lang"><button data-v="zh">中</button><button data-v="en">EN</button></div>
     <div class="seg" data-seg="theme"><button data-v="light" data-i18n-label="light">☀︎</button><button data-v="dark" data-i18n-label="dark">☾</button></div>
