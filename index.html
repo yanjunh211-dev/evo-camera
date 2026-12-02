@@ -75,13 +75,9 @@
   #view { border-radius: 0; }
   #hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--sheet); color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,0.12); transition: background .2s, color .2s; }
   #hint.ok { background: var(--ok); color: var(--on-ok); }
-  #score, #engine { position: absolute; bottom: 12px; font-size: 11px; color: var(--muted); background: var(--sheet); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
-  #score { right: 12px; font-family: var(--mono); }
-  #score:empty { display: none; }
+  #engine { position: absolute; bottom: 12px; font-size: 11px; color: var(--muted); background: var(--sheet); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
   #engine { left: 12px; pointer-events: auto; cursor: pointer; }
   .top { min-height: 50px; padding-top: 14px; padding-bottom: 6px; }
-  .modesrow { position: absolute; left: 0; right: 0; top: 8px; z-index: 3; display: flex; justify-content: center; padding: 0 14px; pointer-events: none; }
-  .modesrow .modes { pointer-events: auto; background: var(--sheet); box-shadow: 0 1px 6px rgba(0,0,0,0.12); }
   .iconbtn { position: relative; }
   .iconbtn .badge { position: absolute; right: -2px; bottom: -2px; font-style: normal; font-size: 10px; font-weight: 700; background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 1px 4px; line-height: 1.2; }
   .iconbtn .badge:empty { display: none; }
@@ -186,14 +182,6 @@
   #start .err { color: var(--warn); }
   #start.auto > * { visibility: hidden; } /* 自动进入相机时开始页只是空白底，打不开相机才显示内容 */
   .startopts { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px; }
-  .finder { width: 112px; height: 112px; position: relative; }
-  .finder i { position: absolute; width: 22px; height: 22px; border-color: var(--fg); border-style: solid; }
-  .finder i:nth-of-type(1) { left: 0; top: 0; border-width: 3px 0 0 3px; border-radius: 6px 0 0 0; }
-  .finder i:nth-of-type(2) { right: 0; top: 0; border-width: 3px 3px 0 0; border-radius: 0 6px 0 0; }
-  .finder i:nth-of-type(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; border-radius: 0 0 0 6px; }
-  .finder i:nth-of-type(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; border-radius: 0 0 6px 0; }
-  .finder b { position: absolute; left: 33.3%; top: 33.3%; width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: var(--accent); }
-  .finder s { position: absolute; inset: 0; background: linear-gradient(var(--line), var(--line)) 33.3% 0/1px 100% no-repeat, linear-gradient(var(--line), var(--line)) 66.6% 0/1px 100% no-repeat, linear-gradient(var(--line), var(--line)) 0 33.3%/100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 66.6%/100% 1px no-repeat; }
   /* 横拿手机（竖屏锁定时）：按钮原地转、提示层整层转，和系统相机一样 */
   :root { --rot: 0deg; --ease: cubic-bezier(.32,.72,.2,1); }
   #hud { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%) rotate(var(--rot)); transition: transform .4s var(--ease), width .4s var(--ease), height .4s var(--ease); pointer-events: none; }
@@ -298,14 +286,12 @@
     <div id="hud">
       <div id="hint"></div>
       <div id="engine"></div>
-      <div id="score"></div>
       <div id="planbar" hidden>
         <button id="btnScene" data-i18n-label="sceneBtn"><b id="scoreNum"></b><span id="sceneName"></span></button>
         <button id="btnRec" data-i18n-label="recBtn" hidden><span class="ic">✦</span><span id="recText"></span></button>
         <button id="btnAlt" data-i18n-label="altBtn"><span class="ic">↻</span><span id="altName"></span><span id="altCount"></span></button>
         <button id="btnCloser" hidden><span class="ic">⊕</span><span data-i18n="closerBtn"></span></button>
         <button id="btnExit" hidden><span class="ic">✕</span><span data-i18n="exitBtn"></span></button>
-        <button id="btnFit" hidden><span class="ic">⤢</span><span data-i18n="fit"></span></button>
       </div>
       <div id="aiPanel" hidden></div>
       <div id="countdown" hidden></div>

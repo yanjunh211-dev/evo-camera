@@ -6,24 +6,24 @@ const $ = (id) => document.getElementById(id);
 // ---------- 中英文 ----------
 const I18N = {
   zh: {
-    brand: '相机', intro: '实时识别画面主体，告诉你镜头往哪边移，构图到位就变绿。拍完还会自动扶正、裁剪出一张 AI 构图版。',
-    open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 构图开', modeThirds: '三分法', modeCenter: '居中', modeOff: '关', tlMode: '构图', tlEv: '曝光', tlWb: '色温', tlRatio: '画幅', tlTimer: '定时', tlImport: '导入',
+    intro: '实时识别画面主体，告诉你镜头往哪边移，构图到位就变绿。拍完还会自动扶正、裁剪出一张 AI 构图版。',
+    open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 构图开', modeOff: '关', tlMode: '构图', tlEv: '曝光', tlWb: '色温', tlRatio: '画幅', tlTimer: '定时', tlImport: '导入',
     flip: '切换前后摄像头', filtersLabel: '滤镜', lastPhoto: '查看上一张', shoot: '拍照', autoShoot: '构图到位自动拍', adjust: '参数调节', done: '完成',
-    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optStab: '录像防抖', optStabSub: '录像时自动抵消手抖，画面会略微放大', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', evTip: '上下滑动调曝光', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
+    sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optStab: '录像防抖', optStabSub: '录像时自动抵消手抖，画面会略微放大', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
     back: '返回拍摄', original: '原图', aiVersion: 'AI 构图', saveThis: '保存这张', saveBoth: '两张都保存', edEdit: '编辑', edAdj: '调整', edCrop: '裁剪', edCancel: '取消', edReset: '重置', edDone: '完成', edRotate: '旋转 90°', edOrig: '原始', edHold: '按住图片看修改前', edSaving: '正在生成…',
     exposure: '曝光', contrast: '对比', saturation: '饱和', temp: '色温', tint: '色调', fade: '褪色', grain: '颗粒', vignette: '暗角',
     p0: '原片',
     highlights: '高光', shadows: '阴影', sharpness: '锐度', leak: '漏光', halation: '光晕', aberration: '色散', film: '胶片曲线', strength: '滤镜强度', sectFilm: '胶片效果', optDate: '日期水印', optBorder: '相纸白边',
-    starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
+    engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
     import: '从相册导入', photo: '拍照', video: '录像', importing: '正在处理照片…', importFail: '这张照片打不开', noRecord: '这个浏览器不支持录像', videoNote: '带滤镜的视频',
-    scanning: 'AI 正在构图…', alignMove: (p) => '手机' + p.join('、') + '移，对齐取景框', closer2: '再靠近一点', backoff: '后退一点', fit: '放大对齐', altBtn: '换一个构图',
-    vCenter: '居中', vClose: '特写', vHalf: '半身', vFull: '全身', vLoose: '宽松', vThirdL: '左三分', vThirdR: '右三分', vSpaceL: '左侧留白', vSpaceR: '右侧留白', vLeftTop: '左上三分点', vRightTop: '右上三分点', vLeftBottom: '左下三分点', vRightBottom: '右下三分点',
+    scanning: 'AI 正在构图…', alignMove: (p) => '手机' + p.join('、') + '移，对齐取景框', closer2: '再靠近一点', backoff: '后退一点', altBtn: '换一个构图',
+    vCenter: '居中', vThirdL: '左三分', vThirdR: '右三分', vLeftTop: '左上三分点', vRightTop: '右上三分点', vLeftBottom: '左下三分点', vRightBottom: '右下三分点',
     optHQ: '高清拍照', optHQSub: '拍照时切到最高分辨率（约 1200 万像素），按下快门后要等一下',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
-    move: (parts) => '镜头' + parts.join('、') + '移一点', right: '向右', left: '向左', down: '向下', up: '向上', closer: '，再靠近些',
-    ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人像居中略偏上', rulePerson: '远景人物放三分线', rulePersonBig: '人物居中', ruleGroup: '多人合影整体居中', ruleAnimal: '动物放三分线', ruleVehicle: '交通工具放三分线', ruleFood: '静物居中', ruleTall: '竖长主体居中', ruleThirds: '三分点', pts: '分',
+    right: '向右', left: '向左', down: '向下', up: '向上',
+    ruleCenter: '居中', ruleBig: '主体很大，居中', ruleFace: '人像居中略偏上', rulePerson: '远景人物放三分线', rulePersonBig: '人物居中', ruleGroup: '多人合影整体居中', ruleAnimal: '动物放三分线', ruleVehicle: '交通工具放三分线', ruleFood: '静物居中', ruleTall: '竖长主体居中', ruleThirds: '三分点',
     face: '人脸', subject: '主体', group: '合影', autoOn: '到位自动拍', longPress: '长按图片也可以存到相册',
     cropTilt: (d) => `扶正 ${d}°`, cropPlace: (r) => `主体放到${r}`, cropNone: '没有识别到主体，也不需要扶正',
     cantSave: '这个浏览器不能直接保存，请长按图片选择“存储到照片”', flipFail: '切换失败：',
@@ -31,24 +31,24 @@ const I18N = {
     labels: { person: '人', cat: '猫', dog: '狗', bird: '鸟', car: '车', bicycle: '自行车', cup: '杯子', bottle: '瓶子', 'potted plant': '植物', chair: '椅子', laptop: '电脑', 'cell phone': '手机', book: '书', clock: '钟', vase: '花瓶', bench: '长椅', boat: '船', horse: '马', 'teddy bear': '玩偶', bowl: '碗', cake: '蛋糕', pizza: '披萨' },
   },
   en: {
-    brand: ' Camera', intro: 'Finds the subject in real time, tells you which way to move, and turns green when the framing is right. After each shot it also saves a straightened, AI-cropped version.',
-    open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI framing on', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off', tlMode: 'Framing', tlEv: 'EV', tlWb: 'WB', tlRatio: 'Ratio', tlTimer: 'Timer', tlImport: 'Import',
+    intro: 'Finds the subject in real time, tells you which way to move, and turns green when the framing is right. After each shot it also saves a straightened, AI-cropped version.',
+    open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI framing on', modeOff: 'Off', tlMode: 'Framing', tlEv: 'EV', tlWb: 'WB', tlRatio: 'Ratio', tlTimer: 'Timer', tlImport: 'Import',
     flip: 'Switch camera', filtersLabel: 'Filters', lastPhoto: 'Last photo', shoot: 'Take photo', autoShoot: 'Shoot when framed', adjust: 'Adjust', done: 'Done',
-    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optStab: 'Video stabilization', optStabSub: 'Smooths out hand shake while filming (slightly crops the frame)', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', evTip: 'Swipe up or down to adjust exposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
+    sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optStab: 'Video stabilization', optStabSub: 'Smooths out hand shake while filming (slightly crops the frame)', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
     back: 'Back', original: 'Original', aiVersion: 'AI framed', saveThis: 'Save this one', saveBoth: 'Save both', edEdit: 'Edit', edAdj: 'Adjust', edCrop: 'Crop', edCancel: 'Cancel', edReset: 'Reset', edDone: 'Done', edRotate: 'Rotate 90°', edOrig: 'Original', edHold: 'Press and hold the photo to see the before', edSaving: 'Saving…',
     exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', temp: 'Warmth', tint: 'Tint', fade: 'Fade', grain: 'Grain', vignette: 'Vignette',
     p0: 'Natural',
     highlights: 'Highlights', shadows: 'Shadows', sharpness: 'Sharpness', leak: 'Light leak', halation: 'Halation', aberration: 'Fringing', film: 'Film curve', strength: 'Filter strength', sectFilm: 'FILM EXTRAS', optDate: 'Date stamp', optBorder: 'White border',
-    starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
+    engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
     import: 'Import from Photos', photo: 'Photo', video: 'Video', importing: 'Processing photo…', importFail: 'Couldn’t open this photo', noRecord: 'This browser can’t record video', videoNote: 'Video with filter',
-    scanning: 'AI is framing…', alignMove: (p) => 'Move ' + p.join(' and ') + ' to fit the frame', closer2: 'Move a bit closer', backoff: 'Step back a little', fit: 'Zoom to fit', altBtn: 'Try another framing',
-    vCenter: 'centered', vClose: 'close-up', vHalf: 'half body', vFull: 'full body', vLoose: 'loose', vThirdL: 'left third', vThirdR: 'right third', vSpaceL: 'space on right', vSpaceR: 'space on left', vLeftTop: 'upper-left third', vRightTop: 'upper-right third', vLeftBottom: 'lower-left third', vRightBottom: 'lower-right third',
+    scanning: 'AI is framing…', alignMove: (p) => 'Move ' + p.join(' and ') + ' to fit the frame', closer2: 'Move a bit closer', backoff: 'Step back a little', altBtn: 'Try another framing',
+    vCenter: 'centered', vThirdL: 'left third', vThirdR: 'right third', vLeftTop: 'upper-left third', vRightTop: 'upper-right third', vLeftBottom: 'lower-left third', vRightBottom: 'lower-right third',
     optHQ: 'High-res photos', optHQSub: 'Switches to full resolution (about 12 MP) when you shoot; takes a moment',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
-    move: (parts) => 'Move ' + parts.join(' and ') + ' a bit', right: 'right', left: 'left', down: 'down', up: 'up', closer: ', get closer',
-    ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'portrait, centered a bit high', rulePerson: 'distant person on a third', rulePersonBig: 'person centered', ruleGroup: 'group centered', ruleAnimal: 'animal on a third', ruleVehicle: 'vehicle on a third', ruleFood: 'still life centered', ruleTall: 'tall subject centered', ruleThirds: 'thirds point', pts: ' pts',
+    right: 'right', left: 'left', down: 'down', up: 'up',
+    ruleCenter: 'center', ruleBig: 'large subject, center', ruleFace: 'portrait, centered a bit high', rulePerson: 'distant person on a third', rulePersonBig: 'person centered', ruleGroup: 'group centered', ruleAnimal: 'animal on a third', ruleVehicle: 'vehicle on a third', ruleFood: 'still life centered', ruleTall: 'tall subject centered', ruleThirds: 'thirds point',
     face: 'face', subject: 'subject', autoOn: 'Auto shoot on', longPress: 'You can also long-press the image to save it',
     cropTilt: (d) => `straightened ${d}°`, cropPlace: (r) => `subject moved to ${r}`, cropNone: 'No subject found and already level',
     cantSave: 'This browser can’t save directly. Long-press the image and choose “Save to Photos”.', flipFail: 'Couldn’t switch: ',
@@ -147,28 +147,24 @@ const VS = `attribute vec2 p; varying vec2 uv; uniform float mirror;
 void main(){ uv = vec2(mirror > 0.5 ? 1.0 - (p.x*0.5+0.5) : p.x*0.5+0.5, 0.5 - p.y*0.5); gl_Position = vec4(p,0.,1.); }`;
 // uv 是输出画面坐标；crop 把它映射到源图里的裁剪区域（画幅比例 + 数码变焦）
 const FS = `precision highp float; varying vec2 uv; uniform sampler2D tex;
-uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed, base;
-uniform vec2 res, plook; uniform vec4 crop; uniform vec3 splitS, splitH, gain; uniform vec3 qi[9], qo[9]; uniform float qon; uniform mat3 lm; uniform vec3 lc[9]; uniform float lon; uniform sampler2D ltex; uniform float splitA;
+uniform float exposure, contrast, saturation, temp, tint, fade, grain, vignette, highlights, shadows, sharpness, leak, halation, aberration, film, strength, seed;
+uniform vec2 res; uniform vec4 crop; uniform vec3 splitS, splitH; uniform vec3 qi[9], qo[9]; uniform float qon; uniform mat3 lm; uniform vec3 lc[9]; uniform float lon; uniform float splitA;
 float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)) + seed) * 43758.5453); }
 void main(){
   vec2 tuv = crop.xy + uv * crop.zw;
-  vec3 o = texture2D(tex, tuv).rgb * gain;
-  if (plook.x != 1.0 || plook.y != 1.0) { // 取景模仿成片的对比和饱和
-    float pl = dot(o, vec3(0.299, 0.587, 0.114));
-    o = mix(vec3(pl), o, plook.y); o = (o - 0.45) * plook.x + 0.45;
-  }
+  vec3 o = texture2D(tex, tuv).rgb;
   vec3 c = o;
   // 色散：越靠边红蓝通道错开越多，像老镜头
   if (aberration > 0.0) {
     vec2 dd = (uv - 0.5) * aberration * 0.012 * crop.zw;
-    c.r = texture2D(tex, tuv + dd).r * gain.r; c.b = texture2D(tex, tuv - dd).b * gain.b;
+    c.r = texture2D(tex, tuv + dd).r; c.b = texture2D(tex, tuv - dd).b;
   }
   if (sharpness > 0.0) {
     vec2 px = crop.zw / res;
     vec3 blur = (texture2D(tex, tuv + vec2(px.x, 0.0)).rgb + texture2D(tex, tuv - vec2(px.x, 0.0)).rgb + texture2D(tex, tuv + vec2(0.0, px.y)).rgb + texture2D(tex, tuv - vec2(0.0, px.y)).rgb) * 0.25;
     c += (c - blur) * sharpness * 1.6;
   }
-  // 原片：回到第一版，相机画面原样输出，不做任何调色（base 保留给以后用）
+  // 原片：相机画面原样输出，不做任何调色
   // 光晕：亮部向外渗出一圈偏红的光，胶片的标志
   if (halation > 0.0) {
     vec2 hr = crop.zw * vec2(res.y / res.x, 1.0) * 0.009;
@@ -265,56 +261,7 @@ function makeOutMap(pre, post) { // 成片分位点 → 取景分位点，两端
   }
   return { qi, qo };
 }
-let drawGain = null, drawLook = null; // 拍高清帧时让成片按取景器颜色出图（用户以取景器为准）
-// 取景校色：iPhone 拍高清帧时系统处理出来的颜色（更暖、更浓）和取景画面不同，用户要以成片为准。
-// 每拍一张，就用"高清帧平均色 / 取景平均色"更新这个比例并记住，取景按它校色，成片保持原样
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
-// 学到的值都限制在小范围内，防止一次拍偏（手指挡镜头、换场景、曝光没稳）把取景带歪
-const fixGain = (v) => v.map((g) => clampN(+g || 1, 0.9, 1.12));
-const fixLook = (v) => [clampN(+v[0] || 1, 0.94, 1.12), clampN(+v[1] || 1, 0.95, 1.25)];
-// previewGain 现在由自动白平衡实时计算：网页拿到的相机画面每次偏色不一样（有时偏绿、有时正常），固定校正会一会儿绿一会儿粉
-let previewGain = [1, 1, 1];
-const awbCv = document.createElement('canvas'); awbCv.width = 48; awbCv.height = 36;
-const awbCtx = awbCv.getContext('2d', { willReadFrequently: true });
-let lastAwb = 0;
-function autoWB(ts) {
-  if (ts - lastAwb < 400 || capturing || !video.videoWidth) return; lastAwb = ts;
-  let d; try { const r = srcRect(); awbCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, 48, 36); d = awbCtx.getImageData(0, 0, 48, 36).data; } catch (e) { return; }
-  // 找画面里接近白色/灰色的地方（不太暗、不过曝、颜色很淡），看它们偏哪个颜色
-  let R = 0, G = 0, B = 0, n = 0;
-  for (let i = 0; i < d.length; i += 4) {
-    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    if (mx < 40 || mx > 245 || (mx - mn) / mx > 0.2) continue;
-    R += r; G += g; B += b; n++;
-  }
-  let t = [1, 1, 1];
-  if (n > 40) {
-    // 抵消大部分偏色（用户要颜色更正），只留一点环境光的味道
-    const gr = Math.pow(G / R, 0.85), gb = Math.pow(G / B, 0.85); // 颜色更正：抵消 85% 的偏色
-    t = [clampN(gr, 0.88, 1.15), 1, clampN(gb, 0.88, 1.15)];
-    const L = 0.299 * t[0] + 0.587 + 0.114 * t[2]; t = t.map((v) => v / L);
-  }
-  const k = previewGain[0] === 1 && previewGain[2] === 1 ? 1 : 0.2; // 第一次直接到位，之后慢慢跟，避免画面颜色跳
-  previewGain = previewGain.map((g, i) => g + (t[i] - g) * k);
-  newVideoFrame = true;
-}
-// 除了颜色，高清帧的对比度和饱和度也和取景不同：一起学，取景按 [对比, 饱和] 校正
-let previewLook = (() => { try { const v = JSON.parse(localStorage.getItem('evo.plook4')); if (Array.isArray(v) && v.length === 2) return fixLook(v); } catch (e) {} return [1.0, 1.0]; })();
-const meanCv = document.createElement('canvas'); meanCv.width = 32; meanCv.height = 24;
-const meanCtx = meanCv.getContext('2d', { willReadFrequently: true });
-function frameMean() {
-  try {
-    const r = srcRect(); meanCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, 32, 24);
-    const d = meanCtx.getImageData(0, 0, 32, 24).data, n = d.length / 4; const m = [0, 0, 0]; let l1 = 0, l2 = 0, sat = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i], g = d[i + 1], b = d[i + 2], l = r * 0.299 + g * 0.587 + b * 0.114, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-      m[0] += r; m[1] += g; m[2] += b; l1 += l; l2 += l * l; sat += mx ? (mx - mn) / mx : 0;
-    }
-    const lm = l1 / n, out = m.map((v) => v / n + 1);
-    out.lstd = Math.sqrt(Math.max(1, l2 / n - lm * lm)); out.lm = lm + 1; out.sat = sat / n + 0.01;
-    return out;
-  } catch (e) { return null; }
-}
 function makeGL(canvas, preserve) {
   const gl = canvas.getContext('webgl', { preserveDrawingBuffer: !!preserve, premultipliedAlpha: false, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL unavailable');
@@ -327,16 +274,10 @@ function makeGL(canvas, preserve) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'base', 'gain', 'plook', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'qon', 'lon', 'lm', 'ltex']) u[n] = gl.getUniformLocation(prog, n);
-  // 局部亮度小图：每次绘制前把源画面缩到 64×48，传到第 1 号纹理
-  const lcv = document.createElement('canvas'); lcv.width = 64; lcv.height = 48; const lctx = lcv.getContext('2d');
-  const ltexO = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ltexO);
-  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128]));
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+  const u = {}; for (const n of [...PARAMS.map((p) => p.key), 'strength', 'seed', 'res', 'mirror', 'crop', 'splitS', 'splitH', 'splitA', 'qon', 'lon', 'lm']) u[n] = gl.getUniformLocation(prog, n);
   u.lc = gl.getUniformLocation(prog, 'lc'); u.qi = gl.getUniformLocation(prog, 'qi'); u.qo = gl.getUniformLocation(prog, 'qo');
   return {
-    canvas, draw(src, w, h, mirror, crop, params, strength, base) {
+    canvas, draw(src, w, h, mirror, crop, params, strength) {
       const P = params || state.params, S = P.split || NO_SPLIT;
       gl.viewport(0, 0, canvas.width, canvas.height);
       const c = crop || [0, 0, 1, 1]; gl.uniform4f(u.crop, c[0], c[1], c[2], c[3]);
@@ -344,14 +285,8 @@ function makeGL(canvas, preserve) {
       for (const p of PARAMS) gl.uniform1f(u[p.key], P[p.key] ?? p.def);
       if (!params) { gl.uniform1f(u.exposure, (P.exposure ?? 0) + state.ev); gl.uniform1f(u.temp, (P.temp ?? 0) + state.wb); } // 取景和拍照都带上滑动调的曝光
       gl.uniform1f(u.strength, strength ?? state.strength);
-      const live = !drawGain && (!params || base); // 取景画面（拍高清时 drawGain 会设成 1，成片不校）
-      const G = drawGain || (live ? previewGain : [1, 1, 1]); gl.uniform3f(u.gain, G[0], G[1], G[2]);
-      const L = drawLook || (live ? previewLook : [1, 1]); gl.uniform2f(u.plook, L[0], L[1]);
-      gl.uniform1f(u.base, (base ?? !params) ? 1 : 0); // 相机画面才做色彩校准，导入/编辑的照片不动
       gl.uniform3f(u.splitS, S[0], S[1], S[2]); gl.uniform3f(u.splitH, S[3], S[4], S[5]); gl.uniform1f(u.splitA, S[6]);
       const LT = P.lut; gl.uniform1f(u.lon, LT ? 1 : 0); if (LT) { gl.uniformMatrix3fv(u.lm, false, LT.mt || (LT.mt = new Float32Array([0, 1, 2].flatMap((c) => [0, 1, 2].map((r) => LT.M[r][c]))))); gl.uniform3fv(u.lc, LT.ct || (LT.ct = new Float32Array([...Array(9)].flatMap((_, k) => [0, 1, 2].map((ch) => LT.C[ch][k]))))); }
-      if (base ?? !params) { try { lctx.drawImage(src, 0, 0, 64, 48); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ltexO); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, lcv); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); } catch (e) {} }
-      gl.uniform1i(u.ltex, 1);
       gl.uniform1f(u.qon, outMap ? 1 : 0); if (outMap) { gl.uniform3fv(u.qi, outMap.qi); gl.uniform3fv(u.qo, outMap.qo); }
       gl.uniform1f(u.seed, capturing ? 3.7 : (performance.now() % 1000) / 100);
       gl.uniform2f(u.res, w, h); gl.uniform1f(u.mirror, mirror ? 1 : 0);
@@ -560,7 +495,6 @@ function renderLenses() {
 }
 const minZoom = () => (hw ? Math.max(0.5, Math.min(1, hw.min / hw.scale)) : lenses.ultra && state.facing === 'environment' ? 0.5 : 1);
 // 平滑过渡到目标倍数（按对数插值，看起来匀速）
-let zoomAnim = 0;
 function animateZoom(to) {
   to = Math.max(minZoom(), Math.min(MAX_ZOOM, to));
   if (!hw) return setZoom(to); // 不支持硬件变焦时换镜头要重开相机，没法做动画
@@ -687,7 +621,7 @@ function syncTopBar() {
 // 工具栏：右上角小字显示当前值；点开在上方出现调节条
 const fmtSigned = (v) => (Math.abs(v) < 0.05 ? '' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1));
 function syncTools() {
-  const mk = { auto: 'AI', thirds: '⅓', center: '◎', off: '' };
+  const mk = { auto: 'AI', off: '' };
   $('tvMode').textContent = mk[state.mode] ?? '';
   $('tvEv').textContent = fmtSigned(state.ev); $('evSlider').value = state.ev;
   $('tvWb').textContent = fmtSigned(state.wb); $('wbSlider').value = state.wb;
@@ -702,7 +636,7 @@ function openTool(name) {
 function cycleMode() {
   const order = ['auto', 'off'], next = order[(order.indexOf(state.mode) + 1) % order.length];
   document.querySelector(`.modes button[data-mode="${next}"]`).click();
-  toast(t({ auto: 'modeAuto', thirds: 'modeThirds', center: 'modeCenter', off: 'modeOff' }[next]));
+  toast(t(next === 'auto' ? 'modeAuto' : 'modeOff'));
   if (!$('toolPanel').hidden) openTool('');
 }
 function syncFilterDot() { try { const c = $('filterDot').getContext('2d'), sw = $('filters').children[state.preset].firstChild; c.clearRect(0, 0, 100, 100); c.drawImage(sw, 0, 0, 100, 100); } catch (e) {} }
@@ -734,7 +668,7 @@ function showEv() {
   if (!evDrag) evHide = setTimeout(() => { if (Math.abs(state.ev) < 0.05) el.hidden = true; }, 1500);
 }
 function onTouchStart(e) {
-  if (e.touches.length === 1 && !e.target.closest('#lenses, #planbar, #aiPanel, #engine, #evBadge, .modesrow')) { const t0 = e.touches[0]; evDrag = { x: t0.clientX, y: t0.clientY, ev: state.ev, on: false }; }
+  if (e.touches.length === 1 && !e.target.closest('#lenses, #planbar, #aiPanel, #engine, #evBadge')) { const t0 = e.touches[0]; evDrag = { x: t0.clientX, y: t0.clientY, ev: state.ev, on: false }; }
   else evDrag = null;
   if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: state.dzoom, zz: state.zoom }; } }
 function onTouchMove(e) {
@@ -930,7 +864,6 @@ async function sendFrame(ts) {
 
 const labelName = (k) => (k === 'locked' ? t('locked') : lang === 'zh' ? (I18N.zh.labels[k] || (k === 'face' ? '人脸' : k === 'subject' ? '主体' : k === 'group' ? '合影' : k)) : k);
 const COL = { accent: '#e07a52', ok: '#4fd17f' }; // 画在照片上的颜色，两种主题下都清楚
-const IGNORE = new Set(['dining table', 'bed', 'couch', 'tv', 'refrigerator', 'oven', 'sink', 'toilet']);
 const salCv = document.createElement('canvas'); salCv.width = 48; salCv.height = 48;
 const salCtx = salCv.getContext('2d', { willReadFrequently: true });
 
@@ -1101,7 +1034,7 @@ function growRegion(x, y) {
 function onTap(e) {
   if (performance.now() - evDragAt < 400) return;
   if (!$('toolPanel').hidden) { openTool(''); return; } // 点取景先收起调节条
-  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar, #aiPanel, .modesrow')) return;
+  if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar, #aiPanel')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off' || state.cap === 'video' || state.facing === 'user') return;
@@ -1189,7 +1122,7 @@ function renderView() {
 function frame(ts) {
   requestAnimationFrame(frame);
   if (!video.videoWidth) return;
-  stepAf(ts); watchCamera(ts); // autoWB(ts) 暂停：第一版原片不做自动白平衡
+  stepAf(ts); watchCamera(ts);
   if (ignoreUpTo === Infinity && ts > reframeUntil) ignoreUpTo = frameId; // 画面动画结束：之后发出的识别结果才有效
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   if (newVideoFrame || !hasRVFC) renderView();
@@ -1418,13 +1351,6 @@ function scoreU(fr, sub, f, v, pts, noBal) {
   let sw = 0, sv = 0; for (const [, val, w] of P) { sw += w; sv += val * w; }
   return { total: Math.round(35 + 65 * (sw ? sv / sw : 0.5)), parts: P };
 }
-// 候选方案按评分排序（原有顺序也有分量：第一个通常是这类主体最稳妥的构图）
-function rankVariants(list, sub, f) {
-  if (list.length <= 1) return list;
-  return list.map((v, i) => { const fr = frameU(v, sub, f); return { v, r: fr ? scoreU(fr, sub, f, v, [[v.tx, v.ty]]).total - 5 * i - 12 * Math.abs(Math.log(fr.s)) : -1e9 }; })
-    .filter((o) => o.r > -1e8).sort((a, b) => b.r - a.r).slice(0, 4).map((o) => o.v);
-}
-
 // ⑤ 参数和滤镜推荐：焦段、曝光、滤镜
 const FILTER_FOR = {}; // 以后加新滤镜时在这里写"场景 → 滤镜序号"，没写的都用原片
 function recommend() {
@@ -1518,9 +1444,7 @@ function closerFrame() {
   plan.variants = vs; plan.idx = 0; plan.framed = false; fgoal = null; setPhase('frame', performance.now() - 600); if (navigator.vibrate) navigator.vibrate(8);
 }
 function exitAi() { const b = document.querySelector('.modes button[data-mode="off"]'); if (b) b.click(); resetFrame(true); }
-window.__evoAuto = (sub, f, step, key) => autoVariants(sub, f, step || 0, key || 'general').map((v) => [v.desc, +v.tx.toFixed(2), +v.ty.toFixed(2), v.fill]); // 调试用
 function nextVariant() { if (!plan || plan.variants.length < 2) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.framed = false; fgoal = null; setPhase('frame', performance.now() - 400); if (navigator.vibrate) navigator.vibrate(8); }
-function fitFrame() { if (plan) plan.framed = true; autoFrame(); }
 // ---- AR 动效 ----
 const PARTS = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), p: Math.random() * 6.28, r: 0.6 + Math.random() * 1.4 }));
 function drawParticles(ts, W, H, dpr) {
@@ -1685,7 +1609,7 @@ function drawOverlay(ts) {
     setText('sceneName', sceneText());
     setHidden('btnRec', !(aiRec && aiRec.need)); if (aiRec && aiRec.need) setText('recText', recText());
   }
-  setHidden('btnAlt', !(aiOn && plan && aiPhase === 'done' && plan.variants.length > 1)); setHidden('btnFit', true);
+  setHidden('btnAlt', !(aiOn && plan && aiPhase === 'done' && plan.variants.length > 1));
   setHidden('btnCloser', !(aiOn && plan && aiPhase === 'done' && subject && plan.step < 3)); setHidden('btnExit', !(aiOn && aiPhase === 'done'));
   setHidden('aiPanel', !(showBar && aiPanelOpen)); renderAiPanel();
   lastDraw = ts;
@@ -1761,9 +1685,8 @@ async function capture() {
   } catch (e) {}
   hqHold = true;
   const changed = await grabHQ();
-  drawGain = null; drawLook = null; // 成片走和取景完全一样的渲染，再按量出来的差别对齐
   if (changed && hw) await applyHwZoom(state.zoom).catch(() => {});
-  try { captureFrame(shotSub0, shotTarget0, changed ? pre : null); } finally { drawGain = null; drawLook = null; capturing = false; restorePreview(changed).finally(() => { hqHold = false; }); }
+  try { captureFrame(shotSub0, shotTarget0, changed ? pre : null); } finally { capturing = false; restorePreview(changed).finally(() => { hqHold = false; }); }
 }
 function captureFrame(shotSub0, shotTarget0, pre) {
   const r = srcRect(), vw = Math.round(r.sw), vh = Math.round(r.sh);
@@ -2061,7 +1984,6 @@ function buildUI() {
   };
   $('btnTimer').onclick = () => { state.timer = state.timer === 0 ? 3 : state.timer === 3 ? 10 : 0; syncTopBar(); toast(state.timer ? t('timerOn', state.timer) : t('timerOff')); };
   $('btnAlt').onclick = (e) => { e.stopPropagation(); nextVariant(); };
-  $('btnFit').onclick = (e) => { e.stopPropagation(); fitFrame(); };
   $('btnRec').onclick = (e) => { e.stopPropagation(); applyRec(); };
   $('btnCloser').onclick = (e) => { e.stopPropagation(); closerFrame(); };
   $('btnExit').onclick = (e) => { e.stopPropagation(); exitAi(); };
