@@ -220,7 +220,8 @@
   #toolPanel .tp input[type=range] { max-width: 340px; }
   #toolPanel .filters { padding: 0 0 2px; }
   body.vidmode .tool[data-tool=mode], body.vidmode #btnAuto { display: none; }
-  body.vidmode .tools { grid-template-columns: repeat(5, 1fr); }
+  body.frontcam .tool[data-tool=mode], body.frontcam #btnAuto { display: none; } /* 前置摄像头不做 AI 构图 */
+  body.vidmode .tools, body.frontcam .tools { grid-template-columns: repeat(5, 1fr); }
   .tools { display: grid; grid-template-columns: repeat(6, 1fr); padding: 2px max(8px, env(safe-area-inset-left, 0px)); }
   .tool { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; color: var(--fg); padding: 4px 0; position: relative; }
   .tool svg { width: 24px; height: 24px; transform: rotate(var(--rot)); transition: transform .4s var(--ease); }
@@ -248,7 +249,7 @@
     #toolPanel .filters { flex-wrap: wrap; justify-content: center; }
     #toolPanel .modes { flex-direction: column; }
     .tools { grid-template-columns: 1fr 1fr; align-content: center; gap: 4px 2px; }
-    body.vidmode .tools { grid-template-columns: 1fr 1fr; }
+    body.vidmode .tools, body.frontcam .tools { grid-template-columns: 1fr 1fr; }
     .controls { flex-direction: column-reverse; justify-content: space-between; padding: 6px 4px; }
     #hint { font-size: 13px; padding: 5px 12px; top: 12px; }
     #planbar { top: 48px; }

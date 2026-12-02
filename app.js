@@ -1101,7 +1101,7 @@ function onTap(e) {
   if (performance.now() - pinchedAt < 400 || e.target.closest('#lenses, #planbar, #aiPanel, .modesrow')) return;
   const r = ov.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off' || state.cap === 'video') return;
+  if (x < 0 || y < 0 || x > 1 || y > 1 || state.mode === 'off' || state.cap === 'video' || state.facing === 'user') return;
   if (lock && !lock.auto && subject && subject.locked) {
     const b = subject.box; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { lock = null; subject = null; return; }
   }
@@ -1191,7 +1191,7 @@ function frame(ts) {
   // 只在有新的相机画面时才重新渲染，省电也更流畅
   if (newVideoFrame || !hasRVFC) renderView();
   const drew = drewFlag; drewFlag = false;
-  const aiOn = state.mode !== 'off' && state.cap !== 'video'; // 录像模式不做 AI 构图
+  const aiOn = state.mode !== 'off' && state.cap !== 'video' && state.facing !== 'user'; // 录像模式不做 AI 构图
   if (aiOn && zoomWant == null && !dialOn) sendFrame(ts);
   const zooming = zoomWant != null || dialOn; // 变焦时暂停 AI 计算，让转盘跟手
   if (aiOn && !zooming && ts - lastDet > 100 && ts > reframeUntil) {
@@ -1597,7 +1597,7 @@ function drawOverlay(ts) {
     octx.restore();
   }
   let hint = '', ok = false;
-  const aiOn = state.mode !== 'off' && state.cap !== 'video';
+  const aiOn = state.mode !== 'off' && state.cap !== 'video' && state.facing !== 'user';
   // AR：识别到的地平线。放在三分线上并且水平时变绿
   if (aiOn && feat && feat.hz) {
     const h = feat.hz, good = Math.min(Math.abs(h.y - 1 / 3), Math.abs(h.y - 2 / 3)) < 0.04 && Math.abs(h.angle) < 1.5;
@@ -2082,7 +2082,7 @@ function buildUI() {
   $('btnAuto').onclick = () => { state.autoShoot = !state.autoShoot; $('btnAuto').setAttribute('aria-pressed', String(state.autoShoot)); $('autolab').textContent = state.autoShoot ? t('autoOn') : ''; };
   $('btnAdjust').onclick = () => { $('adjust').hidden = false; $('camInfo').textContent = camInfo && `${video.videoWidth}×${video.videoHeight} · ${camInfo}`; };
   $('adjDone').onclick = () => { $('adjust').hidden = true; };
-  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; af = { z: 1, px: 0, py: 0 }; afGoal = null; afBase = null; plan = null; fsm = null; fgoal = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
+  $('btnFlip').onclick = async () => { state.facing = state.facing === 'user' ? 'environment' : 'user'; document.body.classList.toggle('frontcam', state.facing === 'user'); state.lens = 'wide'; state.zoom = 1; state.dzoom = 1; hw = null; af = { z: 1, px: 0, py: 0 }; afGoal = null; afBase = null; plan = null; fsm = null; fgoal = null; if (state.flash === 'torch') state.flash = 'off'; syncTopBar(); subject = null; lock = null; aiFaces = []; aiObjs = []; try { await openCamera(); } catch (e) { $('hint').textContent = t('flipFail') + e.message; } };
   for (const [id, key] of [['optGrid', 'grid'], ['optLevel', 'level'], ['optCrop', 'crop'], ['optFlipLevel', 'flipLevel'], ['optAutoFrame', 'autoFrame'], ['optSound', 'sound'], ['optStab', 'stab']]) $(id).onchange = (e) => { state[key] = e.target.checked; };
   $('evBadge').onclick = () => { state.ev = 0; newVideoFrame = true; showEv(); };
   $('optHisto').onchange = (e) => { state.histo = e.target.checked; $('histo').hidden = !state.histo; };
