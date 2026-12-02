@@ -216,10 +216,13 @@
   .edrot { margin-top: 8px; padding: 9px 14px; border-radius: 10px; background: var(--chip); font-size: 14px; }
   /* ===== 布局 v2：上方拍照/录像切换，中间圆角取景，下方工具栏 + 快门行 ===== */
   .top { padding: 16px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); min-height: 0; gap: 4px; }
-  .captabs { display: flex; gap: 18px; padding-left: 4px; }
-  .captabs button { font-size: 16px; font-weight: 500; color: var(--muted); padding: 6px 0; position: relative; }
-  .captabs button[aria-pressed="true"] { color: var(--fg); font-weight: 650; }
-  .captabs button[aria-pressed="true"]::after { content: ""; position: absolute; left: 50%; bottom: -2px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
+  /* 拍照/录像切换：居中的滑动转盘，选中的停在正中，两边渐隐；点旁边的或左右滑动切换 */
+  .top { position: relative; }
+  .captabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 190px; height: 40px; overflow: hidden; touch-action: pan-y; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent); mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent); z-index: 2; }
+  .captabs::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
+  #capTrack { position: absolute; left: 0; top: 0; height: 32px; display: flex; align-items: center; gap: 22px; white-space: nowrap; transition: transform .38s cubic-bezier(.32,.72,.2,1); will-change: transform; }
+  .captabs button { font-size: 16px; font-weight: 500; color: var(--muted); padding: 6px 0; transition: color .3s, transform .38s cubic-bezier(.32,.72,.2,1); transform: scale(0.94); }
+  .captabs button[aria-pressed="true"] { color: var(--fg); font-weight: 650; transform: scale(1); }
   .iconbtn.plain { background: transparent; width: 40px; height: 40px; }
   .iconbtn.plain[aria-pressed="true"] { background: transparent; color: var(--accent); }
   .iconbtn.plain svg { width: 23px; height: 23px; }
@@ -256,7 +259,9 @@
   @media (orientation: landscape) and (max-height: 560px) {
     #app { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: 1fr; padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
     .top { grid-column: 1; flex-direction: column; padding: 10px 8px; }
-    .captabs { flex-direction: column; gap: 10px; padding: 0; }
+    .captabs { position: static; transform: none; width: auto; height: auto; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+    .captabs::after { display: none; }
+    #capTrack { position: static; flex-direction: column; gap: 10px; height: auto; transform: none !important; }
     #stage { grid-column: 2; }
     .bottom { grid-column: 3; flex-direction: row; padding: 8px 6px; min-height: 0; }
     #toolPanel { position: static; width: 150px; overflow-y: auto; padding: 0; background: none; box-shadow: none; }
@@ -276,7 +281,7 @@
 <body>
 <div id="app">
   <div class="top">
-    <div class="captabs" id="capSeg"><button data-cap="video" aria-pressed="false" data-i18n="video"></button><button data-cap="photo" aria-pressed="true" data-i18n="photo"></button></div>
+    <div class="captabs" id="capSeg"><div id="capTrack"><button data-cap="video" aria-pressed="false" data-i18n="video"></button><button data-cap="photo" aria-pressed="true" data-i18n="photo"></button></div></div>
     <div class="spacer"></div>
     <button class="iconbtn plain" id="btnFlash" data-i18n-label="flash">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/><path id="flashSlash" d="M4 4l16 16" stroke-linecap="round"/></svg>

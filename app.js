@@ -81,6 +81,7 @@ let engineKey = 'engLoading';
 function applyLang() {
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  requestAnimationFrame(() => { try { centerCap(); } catch (e) {} }); // 文字宽度变了，转盘重新居中
   document.querySelectorAll('[data-i18n-label]').forEach((el) => el.setAttribute('aria-label', t(el.dataset.i18nLabel)));
   document.querySelectorAll('#filters button, #editFilters button').forEach((b) => { const i = [...b.parentNode.children].indexOf(b); b.lastChild.textContent = t('p' + i); });
   document.querySelectorAll('#sliders label').forEach((l, i) => { l.textContent = t(PARAMS[i].key); });
@@ -2108,7 +2109,17 @@ function buildUI() {
     document.body.classList.toggle('vidmode', state.cap === 'video'); // 录像不要 AI 构图：隐藏构图和自动拍按钮
     if (state.cap === 'video' && !$('toolPanel').hidden) openTool(''); // 旧版的 .modesrow 已删掉，之前这里报错导致切不到录像
     document.querySelectorAll('#capSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    centerCap(); if (navigator.vibrate) navigator.vibrate(6);
   });
+  // 左右滑动切换拍照/录像
+  let capX = null;
+  $('capSeg').addEventListener('touchstart', (e) => { capX = e.touches[0].clientX; }, { passive: true });
+  $('capSeg').addEventListener('touchend', (e) => {
+    if (capX == null) return; const dx = e.changedTouches[0].clientX - capX; capX = null; if (Math.abs(dx) < 24) return;
+    const bs = [...document.querySelectorAll('#capSeg button')], i = bs.findIndex((x) => x.getAttribute('aria-pressed') === 'true'), j = Math.max(0, Math.min(bs.length - 1, i + (dx < 0 ? 1 : -1)));
+    if (j !== i) bs[j].click();
+  });
+  addEventListener('resize', centerCap); setTimeout(centerCap, 0); if (document.fonts) document.fonts.ready.then(centerCap);
   PRESETS.forEach((pr, i) => {
     const b = document.createElement('button'); const nm = document.createElement('span'); nm.textContent = t('p' + i);
     const sw = document.createElement('canvas'); sw.className = 'sw'; sw.width = 100; sw.height = 100; b.append(sw, nm);
@@ -2153,6 +2164,11 @@ function updateSwatches() {
     };
     requestAnimationFrame(step);
   } catch (e) { swQueue = 0; /* 缩略图失败不影响拍照 */ }
+}
+// 让选中的模式停在转盘正中
+function centerCap() {
+  const seg = $('capSeg'), tr = $('capTrack'), b = seg.querySelector('button[aria-pressed="true"]'); if (!b) return;
+  tr.style.transform = `translateX(${seg.clientWidth / 2 - (b.offsetLeft + b.offsetWidth / 2)}px)`;
 }
 function syncSliders() {
   for (const p of PARAMS) { const v = state.params[p.key]; $('s_' + p.key).value = v; $('o_' + p.key).textContent = v.toFixed(2); }
