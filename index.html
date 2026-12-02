@@ -170,7 +170,7 @@
   /* 开场动画：一个光点长成细圆环，无限丝带沿着自己的轨迹画出来，然后整屏淡出（颜色跟随浅色/深色主题） */
   #intro { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); transition: opacity .5s ease; }
   #intro.out { opacity: 0; pointer-events: none; }
-  #intro .imark { width: min(30vw, 130px); height: auto; overflow: visible; }
+  #intro .imark { width: min(24vw, 104px); height: auto; overflow: visible; transform: translateY(-6vh); }
   #intro .ipen { stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: ipen 1.5s cubic-bezier(.35,.15,.45,.95) .15s forwards; }
   #intro .ifull { opacity: 0; animation: ifade .35s ease 1.5s forwards; } /* 画完后补齐边角 */
   @keyframes ipen { to { stroke-dashoffset: 0; } }
