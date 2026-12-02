@@ -1525,7 +1525,7 @@ function fitFrame() { if (plan) plan.framed = true; autoFrame(); }
 const PARTS = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), p: Math.random() * 6.28, r: 0.6 + Math.random() * 1.4 }));
 function drawParticles(ts, W, H, dpr) {
   // 分析中：一片青色光点斜着流过画面，像在扫描
-  octx.save(); octx.fillStyle = '#7fe8ff';
+  octx.save(); octx.fillStyle = '#e8875e';
   for (const q of PARTS) {
     const k = (ts / 4000 + q.p) % 1, x = ((q.x + k * 0.35) % 1) * W, y = ((q.y + k * 0.5) % 1) * H;
     octx.globalAlpha = 0.25 + 0.6 * Math.abs(Math.sin(ts / 400 + q.p * 3)); octx.beginPath(); octx.arc(x, y, q.r * 1.6 * dpr, 0, 6.283); octx.fill();
@@ -1535,7 +1535,7 @@ function drawParticles(ts, W, H, dpr) {
 function drawRing(ts, W, H, dpr) {
   // 对准圆环：圆环在推荐构图的中心，屏幕中心是准星，把准星移进圆环
   const cx = fsm.cx * W, cy = fsm.cy * H, R = 20 * dpr * (1 + 0.06 * Math.sin(ts / 220));
-  octx.save(); octx.shadowColor = '#7fe8ff'; octx.shadowBlur = 12 * dpr; octx.strokeStyle = '#7fe8ff'; octx.lineWidth = 2.5 * dpr;
+  octx.save(); octx.shadowColor = '#e8875e'; octx.shadowBlur = 12 * dpr; octx.strokeStyle = '#e8875e'; octx.lineWidth = 2.5 * dpr;
   octx.beginPath(); octx.arc(cx, cy, R, 0, 6.283); octx.stroke();
   const sx = W / 2, sy = H / 2, a0 = 8 * dpr; octx.fillStyle = '#fff'; octx.shadowBlur = 6 * dpr;
   octx.beginPath(); octx.moveTo(sx, sy - a0); octx.lineTo(sx + a0 * 0.28, sy - a0 * 0.28); octx.lineTo(sx + a0, sy); octx.lineTo(sx + a0 * 0.28, sy + a0 * 0.28); octx.lineTo(sx, sy + a0); octx.lineTo(sx - a0 * 0.28, sy + a0 * 0.28); octx.lineTo(sx - a0, sy); octx.lineTo(sx - a0 * 0.28, sy - a0 * 0.28); octx.closePath(); octx.fill();
@@ -1545,10 +1545,10 @@ function drawGlowFrame(ts, W, H, dpr) {
   // 推荐构图框：发光圆角框 + 框内点阵，框外压暗
   const f = fsm, fx = (f.cx - f.s / 2) * W, fy = (f.cy - f.s / 2) * H, fw = f.s * W, fh = f.s * H, rr = 16 * dpr;
   octx.save(); octx.fillStyle = 'rgba(0,0,0,0.35)'; octx.beginPath(); octx.rect(0, 0, W, H); roundRect(fx, fy, fw, fh, rr, true); octx.fill('evenodd');
-  octx.save(); roundRect(fx, fy, fw, fh, rr); octx.clip(); octx.fillStyle = '#bff4ff'; const sp = 13 * dpr, ph = (ts / 900) % 1;
+  octx.save(); roundRect(fx, fy, fw, fh, rr); octx.clip(); octx.fillStyle = '#fde6d8'; const sp = 13 * dpr, ph = (ts / 900) % 1;
   for (let y = fy + sp / 2; y < fy + fh; y += sp) for (let x = fx + sp / 2; x < fx + fw; x += sp) { octx.globalAlpha = 0.18 + 0.3 * Math.max(0, Math.sin((y - fy) / fh * 6.283 - ph * 6.283)); octx.fillRect(x - dpr, y - dpr, 2 * dpr, 2 * dpr); }
   octx.restore();
-  octx.shadowColor = '#7fe8ff'; octx.shadowBlur = 16 * dpr; octx.strokeStyle = '#a8f0ff'; octx.lineWidth = 2.5 * dpr; roundRect(fx, fy, fw, fh, rr); octx.stroke();
+  octx.shadowColor = '#e8875e'; octx.shadowBlur = 16 * dpr; octx.strokeStyle = '#f3a888'; octx.lineWidth = 2.5 * dpr; roundRect(fx, fy, fw, fh, rr); octx.stroke();
   octx.restore();
 }
 function worstPart() { let worst = null, wv = 0.03; for (const [k, v, w] of liveParts || []) if ((1 - v) * w > wv) { wv = (1 - v) * w; worst = k; } return worst; }
@@ -1647,7 +1647,7 @@ function drawOverlay(ts) {
     // 扫描动画：新推荐出现时扫一遍
     if (scanning) {
       const p = (ts - plan.born) / 700, yy = fy + fh * p;
-      const g = octx.createLinearGradient(0, yy - 40 * dpr, 0, yy); g.addColorStop(0, 'rgba(255,210,90,0)'); g.addColorStop(1, 'rgba(255,210,90,0.55)');
+      const g = octx.createLinearGradient(0, yy - 40 * dpr, 0, yy); g.addColorStop(0, 'rgba(232,135,94,0)'); g.addColorStop(1, 'rgba(232,135,94,0.55)');
       octx.fillStyle = g; octx.fillRect(fx, yy - 40 * dpr, fw, 40 * dpr);
     }
     // 屏幕中心准星 + 框中心，没对齐时连一条虚线
@@ -1659,7 +1659,7 @@ function drawOverlay(ts) {
     // AR 箭头：在画面边缘指出手机该往哪移，一闪一闪
     if (!posOk && !scanning) {
       const L0 = Math.hypot(dx, dy) || 1, ux = dx / L0, uy = dy / L0, R0 = Math.min(W, H) * 0.36, ax = sx + ux * R0, ay = sy + uy * R0, a0 = 13 * dpr;
-      octx.save(); octx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(ts / 260)); octx.fillStyle = '#ffd25a'; octx.translate(ax, ay); octx.rotate(Math.atan2(uy, ux));
+      octx.save(); octx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(ts / 260)); octx.fillStyle = '#e8875e'; octx.translate(ax, ay); octx.rotate(Math.atan2(uy, ux));
       octx.beginPath(); octx.moveTo(a0, 0); octx.lineTo(-a0 * 0.7, -a0 * 0.8); octx.lineTo(-a0 * 0.3, 0); octx.lineTo(-a0 * 0.7, a0 * 0.8); octx.closePath(); octx.fill(); octx.restore();
     }
     if (scanning) hint = t('scanning');
