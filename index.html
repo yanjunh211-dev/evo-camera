@@ -282,6 +282,8 @@
         <button id="btnScene" data-i18n-label="sceneBtn"><b id="scoreNum"></b><span id="sceneName"></span></button>
         <button id="btnRec" data-i18n-label="recBtn" hidden><span class="ic">✦</span><span id="recText"></span></button>
         <button id="btnAlt" data-i18n-label="altBtn"><span class="ic">↻</span><span id="altName"></span><span id="altCount"></span></button>
+        <button id="btnCloser" hidden><span class="ic">⊕</span><span data-i18n="closerBtn"></span></button>
+        <button id="btnExit" hidden><span class="ic">✕</span><span data-i18n="exitBtn"></span></button>
         <button id="btnFit" hidden><span class="ic">⤢</span><span data-i18n="fit"></span></button>
       </div>
       <div id="aiPanel" hidden></div>
@@ -299,7 +301,7 @@
   <div class="bottom">
     <div id="toolPanel" hidden>
       <div class="tp" data-tp="mode"><div class="modes" role="group" data-i18n-label="modesLabel">
-        <button data-mode="auto" aria-pressed="false" data-i18n="modeAuto"></button><button data-mode="thirds" aria-pressed="false" data-i18n="modeThirds"></button><button data-mode="center" aria-pressed="false" data-i18n="modeCenter"></button><button data-mode="off" aria-pressed="true" data-i18n="modeOff"></button>
+        <button data-mode="auto" aria-pressed="false" data-i18n="modeAuto"></button><button data-mode="off" aria-pressed="true" data-i18n="modeOff"></button>
       </div></div>
       <div class="tp" data-tp="ev"><input type="range" id="evSlider" min="-2" max="2" step="0.1" value="0"></div>
       <div class="tp" data-tp="wb"><input type="range" id="wbSlider" min="-1" max="1" step="0.05" value="0"></div>

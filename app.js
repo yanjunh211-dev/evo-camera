@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const I18N = {
   zh: {
     brand: '相机', intro: '实时识别画面主体，告诉你镜头往哪边移，构图到位就变绿。拍完还会自动扶正、裁剪出一张 AI 构图版。',
-    open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 自动', modeThirds: '三分法', modeCenter: '居中', modeOff: '关', tlMode: '构图', tlEv: '曝光', tlWb: '色温', tlRatio: '画幅', tlTimer: '定时', tlImport: '导入',
+    open: '打开相机', modesLabel: 'AI 构图模式', modeAuto: 'AI 构图开', modeThirds: '三分法', modeCenter: '居中', modeOff: '关', tlMode: '构图', tlEv: '曝光', tlWb: '色温', tlRatio: '画幅', tlTimer: '定时', tlImport: '导入',
     flip: '切换前后摄像头', filtersLabel: '滤镜', lastPhoto: '查看上一张', shoot: '拍照', autoShoot: '构图到位自动拍', adjust: '参数调节', done: '完成',
     sectCompose: '构图', optGrid: '三分线网格', optLevel: '水平仪', optSound: '快门声', optStab: '录像防抖', optStabSub: '录像时自动抵消手抖，画面会略微放大', optHisto: '直方图', optHistoSub: '取景右上角显示亮度分布，方便判断过曝欠曝', evTip: '上下滑动调曝光', optAutoFrame: 'AI 自动取景', optAutoFrameSub: '识别到主体后自动放大，并移到最佳构图位置', optCrop: '拍后 AI 裁剪', optCropSub: '按构图规则自动扶正、裁剪出第二张',
     optFlip: '水平方向反转', optFlipSub: '如果扶正后反而更歪，打开这个', sectApp: '外观', theme: '主题', light: '浅色', dark: '深色', language: '语言',
@@ -18,7 +18,7 @@ const I18N = {
     starting: '正在启动…', engLoading: '识别：加载中', engine: '识别：', engFace: 'AI 人脸', engFaceLoading: 'AI 人脸（物体模型加载中）', engBoth: 'AI 人脸+物体', engSal: '简易显著性',
     flash: '闪光灯', timer: '定时', ratio: '画幅比例', zoom: '变焦', full: '全幅', noTorch: '这个浏览器不支持网页控制闪光灯', flash_off: '闪光灯：关', flash_on: '闪光灯：拍照时亮', flash_torch: '闪光灯：常亮', timerOn: (n) => `定时 ${n} 秒`, timerOff: '定时：关',
     import: '从相册导入', photo: '拍照', video: '录像', importing: '正在处理照片…', importFail: '这张照片打不开', noRecord: '这个浏览器不支持录像', videoNote: '带滤镜的视频',
-    scanning: 'AI 正在构图…', alignMove: (p) => '手机' + p.join('、') + '移，对齐取景框', closer2: '靠近一点，或点「放大对齐」', backoff: '后退一点', fit: '放大对齐', altBtn: '换一个构图',
+    scanning: 'AI 正在构图…', alignMove: (p) => '手机' + p.join('、') + '移，对齐取景框', closer2: '再靠近一点', backoff: '后退一点', fit: '放大对齐', altBtn: '换一个构图',
     vCenter: '居中', vClose: '特写', vHalf: '半身', vFull: '全身', vLoose: '宽松', vThirdL: '左三分', vThirdR: '右三分', vSpaceL: '左侧留白', vSpaceR: '右侧留白', vLeftTop: '左上三分点', vRightTop: '右上三分点', vLeftBottom: '左下三分点', vRightBottom: '右下三分点',
     optHQ: '高清拍照', optHQSub: '拍照时切到最高分辨率（约 1200 万像素），按下快门后要等一下',
     searching: '寻找主体中…', noSubject: '没识别到主体，点一下画面来指定', locked: '已锁定', level: '水平 ✓', tilted: (d) => `倾斜 ${d}°`, aligned: '构图到位 ✓', straighten: (d) => `扶正手机（${d}°）`,
@@ -32,7 +32,7 @@ const I18N = {
   },
   en: {
     brand: ' Camera', intro: 'Finds the subject in real time, tells you which way to move, and turns green when the framing is right. After each shot it also saves a straightened, AI-cropped version.',
-    open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI auto', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off', tlMode: 'Framing', tlEv: 'EV', tlWb: 'WB', tlRatio: 'Ratio', tlTimer: 'Timer', tlImport: 'Import',
+    open: 'Open camera', modesLabel: 'AI framing mode', modeAuto: 'AI framing on', modeThirds: 'Thirds', modeCenter: 'Center', modeOff: 'Off', tlMode: 'Framing', tlEv: 'EV', tlWb: 'WB', tlRatio: 'Ratio', tlTimer: 'Timer', tlImport: 'Import',
     flip: 'Switch camera', filtersLabel: 'Filters', lastPhoto: 'Last photo', shoot: 'Take photo', autoShoot: 'Shoot when framed', adjust: 'Adjust', done: 'Done',
     sectCompose: 'FRAMING', optGrid: 'Thirds grid', optLevel: 'Level', optSound: 'Shutter sound', optStab: 'Video stabilization', optStabSub: 'Smooths out hand shake while filming (slightly crops the frame)', optHisto: 'Histogram', optHistoSub: 'Shows brightness levels in the corner to spot over- or underexposure', evTip: 'Swipe up or down to adjust exposure', optAutoFrame: 'AI auto framing', optAutoFrameSub: 'Zooms in and moves to the best composition once a subject is found', optCrop: 'AI crop after shot', optCropSub: 'Saves a second, straightened and reframed copy',
     optFlip: 'Reverse level direction', optFlipSub: 'Turn on if straightening makes it worse', sectApp: 'APPEARANCE', theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language',
@@ -43,7 +43,7 @@ const I18N = {
     starting: 'Starting…', engLoading: 'Detection: loading', engine: 'Detection: ', engFace: 'AI faces', engFaceLoading: 'AI faces (objects loading)', engBoth: 'AI faces + objects', engSal: 'basic saliency',
     flash: 'Flash', timer: 'Timer', ratio: 'Aspect ratio', zoom: 'Zoom', full: 'Full', noTorch: 'This browser can’t control the flash', flash_off: 'Flash off', flash_on: 'Flash on capture', flash_torch: 'Torch on', timerOn: (n) => `Timer ${n}s`, timerOff: 'Timer off',
     import: 'Import from Photos', photo: 'Photo', video: 'Video', importing: 'Processing photo…', importFail: 'Couldn’t open this photo', noRecord: 'This browser can’t record video', videoNote: 'Video with filter',
-    scanning: 'AI is framing…', alignMove: (p) => 'Move ' + p.join(' and ') + ' to fit the frame', closer2: 'Move closer, or tap “Zoom to fit”', backoff: 'Step back a little', fit: 'Zoom to fit', altBtn: 'Try another framing',
+    scanning: 'AI is framing…', alignMove: (p) => 'Move ' + p.join(' and ') + ' to fit the frame', closer2: 'Move a bit closer', backoff: 'Step back a little', fit: 'Zoom to fit', altBtn: 'Try another framing',
     vCenter: 'centered', vClose: 'close-up', vHalf: 'half body', vFull: 'full body', vLoose: 'loose', vThirdL: 'left third', vThirdR: 'right third', vSpaceL: 'space on right', vSpaceR: 'space on left', vLeftTop: 'upper-left third', vRightTop: 'upper-right third', vLeftBottom: 'lower-left third', vRightBottom: 'lower-right third',
     optHQ: 'High-res photos', optHQSub: 'Switches to full resolution (about 12 MP) when you shoot; takes a moment',
     searching: 'Looking for a subject…', noSubject: 'No subject found. Tap the screen to pick one', locked: 'locked', level: 'Level ✓', tilted: (d) => `Tilted ${d}°`, aligned: 'Framed ✓', straighten: (d) => `Straighten (${d}°)`,
@@ -63,7 +63,7 @@ Object.assign(I18N.zh, {
   pt_place: '主体位置', pt_size: '主体大小', pt_edge: '完整度', pt_horizon: '地平线', pt_level: '水平', pt_balance: '平衡感', pt_symmetry: '对称', pt_focus: '视觉焦点', tip_symmetry: '找中轴线，让画面左右对称', tip_focus: '画面太杂，靠近或点一下画面指定主体',
   tip_place: '按箭头移动手机，把主体放到框里的位置', tip_size: '调整距离，让主体大小合适', tip_edge: '主体被画面边缘切到了，留出一点空间', tip_horizon: '把地平线放到上或下三分线上', tip_level: '扶正手机，保持水平', tip_balance: '画面一侧太重，往另一边带一点',
   grade: (s) => (s >= 85 ? '很棒' : s >= 70 ? '不错' : s >= 55 ? '一般' : '待调整'),
-  vAuto: 'AI 自动', recPrefix: '推荐', recApplied: '已应用推荐参数', goodShot: '画面不错，可以拍 ✓', vHzLow: '地平线放下三分', vHzHigh: '地平线放上三分',
+  analyzing: 'AI 正在分析画面，请稳住手机', aimRing: '拍照角度引导 · 对准圆环', framing: 'AI 推荐构图，正在拉近…', aiDoneHint: 'AI 构图完成 ✓', closerBtn: '继续拉近', exitBtn: '退出构图', vAuto: 'AI 构图', recPrefix: '推荐', recApplied: '已应用推荐参数', goodShot: '画面不错，可以拍 ✓', vHzLow: '地平线放下三分', vHzHigh: '地平线放上三分',
   scoreTitle: '构图评分', scoreNote: '按摄影构图规则实时打分（位置、大小、完整、水平、平衡），点这里收起', sceneBtn: '场景和评分', recBtn: '应用推荐参数',
 });
 Object.assign(I18N.en, {
@@ -72,7 +72,7 @@ Object.assign(I18N.en, {
   pt_place: 'Placement', pt_size: 'Subject size', pt_edge: 'Not cut off', pt_horizon: 'Horizon', pt_level: 'Level', pt_balance: 'Balance', pt_symmetry: 'Symmetry', pt_focus: 'Clear focus', tip_symmetry: 'Find the center line and keep it symmetric', tip_focus: 'Too busy. Move closer or tap to pick a subject',
   tip_place: 'Follow the arrow to put the subject where the frame shows', tip_size: 'Change your distance so the subject is the right size', tip_edge: 'The subject is cut off by the edge. Leave some room', tip_horizon: 'Put the horizon on the upper or lower third', tip_level: 'Hold the phone level', tip_balance: 'One side feels heavy. Shift the other way a bit',
   grade: (s) => (s >= 85 ? 'great' : s >= 70 ? 'good' : s >= 55 ? 'fair' : 'needs work'),
-  vAuto: 'AI auto', recPrefix: 'Try', recApplied: 'Suggested settings applied', goodShot: 'Looks good, take it ✓', vHzLow: 'horizon low', vHzHigh: 'horizon high',
+  analyzing: 'AI is reading the scene. Hold still', aimRing: 'Angle guide · aim at the ring', framing: 'AI framing, zooming in…', aiDoneHint: 'AI framing done ✓', closerBtn: 'Closer', exitBtn: 'Exit framing', vAuto: 'AI framing', recPrefix: 'Try', recApplied: 'Suggested settings applied', goodShot: 'Looks good, take it ✓', vHzLow: 'horizon low', vHzHigh: 'horizon high',
   scoreTitle: 'Composition score', scoreNote: 'Live score from composition rules (placement, size, cut-offs, level, balance). Tap to close', sceneBtn: 'Scene and score', recBtn: 'Apply suggested settings',
 });
 let lang = (() => { try { const v = localStorage.getItem('evo.lang'); if (v) return v; } catch (e) {} return 'en'; })(); // 默认英文
@@ -699,7 +699,7 @@ function openTool(name) {
 }
 // 构图：点一下直接切换 AI 自动 → 三分法 → 居中 → 关，不弹出调节条
 function cycleMode() {
-  const order = ['auto', 'thirds', 'center', 'off'], next = order[(order.indexOf(state.mode) + 1) % order.length];
+  const order = ['auto', 'off'], next = order[(order.indexOf(state.mode) + 1) % order.length];
   document.querySelector(`.modes button[data-mode="${next}"]`).click();
   toast(t({ auto: 'modeAuto', thirds: 'modeThirds', center: 'modeCenter', off: 'modeOff' }[next]));
   if (!$('toolPanel').hidden) openTool('');
@@ -1073,6 +1073,28 @@ function detect(ts) {
   return salSeen >= 2 ? salCache : null;
 }
 
+// 点选主体：从点的位置往外找颜色相近的连通区域，估计这个东西有多大（而不是固定一个小方框）
+function growRegion(x, y) {
+  try {
+    const r = srcRect(), W = 64, H = Math.max(16, Math.round(64 * r.sh / r.sw)), mir = state.facing === 'user';
+    if (scCv.width !== W || scCv.height !== H) { scCv.width = W; scCv.height = H; }
+    scCtx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, W, H); const d = scCtx.getImageData(0, 0, W, H).data;
+    const px = (i) => { const xx = i % W, yy = (i / W) | 0, j = (yy * W + (mir ? W - 1 - xx : xx)) * 4; return [d[j] / 255, d[j + 1] / 255, d[j + 2] / 255]; };
+    const s0 = Math.min(H - 1, (y * H) | 0) * W + Math.min(W - 1, (x * W) | 0);
+    let m = px(s0), n = 1; const seen = new Uint8Array(W * H), q = [s0]; seen[s0] = 1;
+    let x0 = W, x1 = 0, y0 = H, y1 = 0;
+    while (q.length) {
+      const i = q.pop(), xx = i % W, yy = (i / W) | 0;
+      x0 = Math.min(x0, xx); x1 = Math.max(x1, xx); y0 = Math.min(y0, yy); y1 = Math.max(y1, yy);
+      for (const j of [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, yy > 0 ? i - W : -1, yy < H - 1 ? i + W : -1]) {
+        if (j < 0 || seen[j]) continue; const c = px(j);
+        if (Math.hypot(c[0] - m[0], c[1] - m[1], c[2] - m[2]) < 0.14) { seen[j] = 1; q.push(j); n++; m = m.map((v, k) => v + (c[k] - v) / n); if (n > W * H * 0.35) return null; }
+      }
+    }
+    const w = (x1 - x0 + 1) / W, h = (y1 - y0 + 1) / H; if (n < 6 || w * h > 0.5) return null;
+    return { cx: (x0 + x1 + 1) / 2 / W, cy: (y0 + y1 + 1) / 2 / H, w: Math.max(0.08, w), h: Math.max(0.08, h) };
+  } catch (e) { return null; }
+}
 function onTap(e) {
   if (performance.now() - evDragAt < 400) return;
   if (!$('toolPanel').hidden) { openTool(''); return; } // 点取景先收起调节条
@@ -1086,7 +1108,7 @@ function onTap(e) {
   let hit = null;
   for (const c of candidates()) { const b = c.box; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (!hit || c.w * c.h < hit.w * hit.h)) hit = c; }
   if (hit) { lock = { mode: 'det', label: hit.label, cx: hit.cx, cy: hit.cy, w: hit.w, h: hit.h, lost: 0 }; subject = { ...hit, locked: true }; }
-  else { const s = 0.22, ar = box.w / box.h; startTrack(x, y, s, s * ar); subject = null; }
+  else { const g = growRegion(x, y); if (g) startTrack(g.cx, g.cy, g.w, g.h); else { const s = 0.22, ar = box.w / box.h; startTrack(x, y, s, s * ar); } subject = null; }
   if (navigator.vibrate) navigator.vibrate(10);
 }
 
@@ -1177,7 +1199,7 @@ function frame(ts) {
     if (s) { missCount = 0; subject = { ...smooth(subject, s), locked: s.locked }; } else if (++missCount > 8) subject = null;
     updatePlan(ts);
   }
-  if (!aiOn) { if (plan || afBase != null) resetFrame(state.cap !== 'video'); subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; scene = null; feat = null; liveScore = null; aiRec = null; }
+  if (!aiOn) { if (plan || afBase != null) resetFrame(state.cap !== 'video'); subject = null; target = null; lock = null; plan = null; fsm = null; fgoal = null; scene = null; feat = null; liveScore = null; aiRec = null; setPhase('analyze', ts); }
   if (state.histo && drew && !zooming && ts - lastHisto > 250) { lastHisto = ts; drawHisto(); }
   // 提示层：AI 构图开着时 30 帧就够顺（框本身是缓动的），关着时只在必要时画；变焦时让出时间给转盘
   if (ts - lastOverlay > (zooming ? 66 : aiOn ? 32 : 50)) { lastOverlay = ts; drawOverlay(ts); }
@@ -1320,41 +1342,36 @@ function classify(f) {
 }
 
 // ② 构图分析：按场景列出合适的摆放方式（tx/ty 是主体在成片里的位置，fill 是主体占画面的比例）
-function variantsFor(sub, key, mode, f) {
-  const hzV = () => { const a = [V('vHzLow', 0.5, 2 / 3, 0, 'h', 'hz'), V('vHzHigh', 0.5, 1 / 3, 0, 'h', 'hz')]; return f.sky > 0.4 ? a : a.reverse(); };
-  if (!sub) return f.hz ? hzV() : [];
-  if (mode === 'center') return [V('vCenter', 0.5, 0.5, 0)];
-  if (mode === 'thirds') {
-    const all = [V('vLeftTop', 1 / 3, 1 / 3, 0), V('vRightTop', 2 / 3, 1 / 3, 0), V('vLeftBottom', 1 / 3, 2 / 3, 0), V('vRightBottom', 2 / 3, 2 / 3, 0)];
-    return all.sort((a, b) => Math.hypot(a.tx - sub.cx, a.ty - sub.cy) - Math.hypot(b.tx - sub.cx, b.ty - sub.cy));
-  }
-  const k = sub.label, side = sub.cx < 0.5 ? [1 / 3, 2 / 3] : [2 / 3, 1 / 3], L = (n, x) => (x < 0.5 ? n + 'L' : n + 'R');
-  if (sub.kind === 'face') return [V('vClose', 0.5, 0.4, 0.3), V('vHalf', 0.5, 0.3, 0.14), V(L('vThird', side[0]), side[0], 1 / 3, 0.2), V(L('vThird', side[1]), side[1], 1 / 3, 0.2)];
-  if (sub.kind === 'group') return [V('vCenter', 0.5, 0.42, 0.7, 'w'), V('vLoose', 0.5, 0.4, 0.5, 'w')];
-  if (sub.kind === 'person' || k === 'person') {
-    if (key === 'portrait') return [V('vFull', 0.5, 0.5, 0.78), V(L('vThird', side[0]), side[0], 0.52, 0.62), V(L('vThird', side[1]), side[1], 0.52, 0.62)];
-    // 远景人物：放三分线，脚下留地面；有地平线时人站在下三分附近
-    return [V(L('vThird', side[0]), side[0], 0.58, 0.42), V(L('vThird', side[1]), side[1], 0.58, 0.42), V('vCenter', 0.5, 0.55, 0.55)];
-  }
-  const isObj = !(sub.kind === 'face' || sub.kind === 'group' || sub.kind === 'person' || k === 'person');
-  if (isObj && !f.noAuto) { const a = autoVariant(sub, f); if (a) return [a, ...variantsFor(sub, key, mode, { ...f, noAuto: 1 })]; }
-  if (ANIMALS.has(k)) return [V('vClose', 0.5, 0.5, 0.55, 'max'), V(L('vThird', side[0]), side[0], 0.55, 0.4, 'max'), V(L('vThird', side[1]), side[1], 0.55, 0.4, 'max')];
-  if (VEHICLES.has(k)) return [V(L('vThird', side[0]), side[0], 0.6, 0.38, 'w'), V(L('vThird', side[1]), side[1], 0.6, 0.38, 'w'), V('vCenter', 0.5, 0.55, 0.6, 'w')];
-  if (sub.h / Math.max(0.01, sub.w) > 2.2) return [V('vCenter', 0.5, 0.5, 0.75)];
-  if (FOOD.has(k)) return [V('vCenter', 0.5, 0.5, 0.5, 'max'), V('vClose', 0.5, 0.5, 0.75, 'max'), V(L('vSpace', side[0]), side[0], 0.5, 0.35, 'max')];
-  return [V('vCenter', 0.5, 0.5, 0.45, 'max'), V(L('vThird', side[0]), side[0], 1 / 3, 0.3, 'max'), V(L('vThird', side[1]), side[1], 1 / 3, 0.3, 'max')];
+function variantsFor(sub, key, mode, f, step) {
+  if (!sub) { if (!f.hz) return []; const a = [V('vHzLow', 0.5, 2 / 3, 0, 'h', 'hz'), V('vHzHigh', 0.5, 1 / 3, 0, 'h', 'hz')]; return [f.sky > 0.4 ? a[0] : a[1]]; }
+  const a = autoVariant(sub, f, step || 0); return a ? [a] : [];
 }
-// AI 自动：在三分点、黄金分割点、居中和几种大小里逐个试，选评分最高的（会考虑地平线、画面平衡、主体别被切到、少挪动）
-function autoVariant(sub, f) {
-  const TX = [1 / 3, 0.382, 0.5, 0.618, 2 / 3], TY = [1 / 3, 0.382, 0.45, 0.5, 0.618, 2 / 3], FILL = [0.22, 0.3, 0.4, 0.52];
-  const PTS = [[0.5, 0.5], ...THIRDS, [0.382, 0.382], [0.618, 0.382], [0.382, 0.618], [0.618, 0.618]];
+// AI 构图：按主体类型在一组位置 × 大小里逐个试，选评分最高的那个
+// 物体（车、动物、静物、点选的东西）：主体放大、放在画面中下部当前景，地平线/天际线放到上三分，背景交代环境
+// 人像：眼睛在上三分附近；合影整体居中；人物全身略偏下留头顶空间
+function autoVariant(sub, f, step) {
+  const face = sub.kind === 'face', group = sub.kind === 'group', person = !face && !group && (sub.kind === 'person' || sub.label === 'person');
+  let TX, TY, FILL, dim, pref, PTS;
+  if (face) { TX = [0.5, 0.42, 0.58, 1 / 3, 2 / 3]; TY = [0.3, 0.34, 0.38, 0.42]; FILL = [0.14, 0.2, 0.26, 0.34]; dim = 'h'; pref = 0.22; PTS = [[0.5, 0.36], [1 / 3, 1 / 3], [2 / 3, 1 / 3], [0.5, 0.4]]; }
+  else if (group) { TX = [0.5]; TY = [0.4, 0.45, 0.5]; FILL = [0.5, 0.6, 0.7]; dim = 'w'; pref = 0.62; PTS = [[0.5, 0.42], [0.5, 0.5]]; }
+  else if (person) { TX = [0.5, 0.42, 0.58, 1 / 3, 2 / 3]; TY = [0.5, 0.55, 0.6]; FILL = [0.45, 0.6, 0.75]; dim = 'h'; pref = 0.62; PTS = [[0.5, 0.55], [1 / 3, 0.55], [2 / 3, 0.55]]; }
+  else {
+    TX = [0.35, 0.382, 0.45, 0.5, 0.55, 0.618, 0.65]; TY = [0.5, 0.56, 0.6, 0.64, 0.68]; FILL = [0.42, 0.52, 0.62, 0.72];
+    dim = sub.w > sub.h * 1.2 ? 'w' : 'max'; pref = 0.6;
+    PTS = [[0.5, 0.618], [0.382, 0.618], [0.618, 0.618], [1 / 3, 2 / 3], [2 / 3, 2 / 3], [0.5, 0.5], [0.382, 0.5], [0.618, 0.5]];
+  }
+  const k = 1.25 ** step; pref = Math.min(0.92, pref * k); FILL = FILL.map((x) => Math.min(0.92, x * k));
+  const below = f.hz && sub.cy - sub.h / 2 > f.hz.y - 0.05; // 主体在地平线下面（站在地上的前景）
   let best = null, bs = -1e9;
   for (const tx of TX) for (const ty of TY) for (const fill of FILL) {
-    const v = V('vAuto', tx, ty, fill, 'max'), fr = frameU(v, sub, f); if (!fr) continue;
-    const r = scoreU(fr, sub, f, null, PTS).total - 10 * Math.abs(Math.log(fr.s)) - 20 * Math.abs(fill - 0.36) + (tx === 0.5 ? 1.5 : 0);
+    const v = V('vAuto', tx, ty, fill, dim), fr = frameU(v, sub, f); if (!fr) continue;
+    let r = scoreU(fr, sub, f, { fill: pref, dim }, PTS).total;
+    if (below) { const hy = (f.hz.y - fr.cy) / fr.s + 0.5; r += 10 * Math.exp(-(((hy - 0.33) / 0.08) ** 2)); } // 天际线在上三分
+    r -= fr.s > 1 ? 30 * (fr.s - 1) : 4 * Math.abs(Math.log(fr.s)); // 要后退很费事；放大（长焦压缩感）基本不扣
+    r -= 12 * Math.max(0, Math.hypot(fr.cx - 0.5, fr.cy - 0.5) - 0.15); // 太偏的话要大幅挪手机
     if (r > bs) { bs = r; best = v; }
   }
-  if (best) best.desc = best.tx < 0.45 ? (best.ty < 0.45 ? 'vLeftTop' : best.ty > 0.55 ? 'vLeftBottom' : 'vThirdL') : best.tx > 0.55 ? (best.ty < 0.45 ? 'vRightTop' : best.ty > 0.55 ? 'vRightBottom' : 'vThirdR') : 'vCenter';
+  if (best) best.desc = best.tx < 0.45 ? 'vThirdL' : best.tx > 0.55 ? 'vThirdR' : 'vCenter';
   return best;
 }
 // 某个摆放方式对应的取景框（用户坐标，s 是框相对当前画面的大小）
@@ -1392,7 +1409,7 @@ function scoreU(fr, sub, f, v, pts) {
 }
 // 候选方案按评分排序（原有顺序也有分量：第一个通常是这类主体最稳妥的构图）
 function rankVariants(list, sub, f) {
-  if (list[0] && list[0].name === 'vAuto') return [list[0], ...rankVariants(list.slice(1), sub, f).slice(0, 3)]; // AI 自动永远排第一
+  if (list.length <= 1) return list;
   return list.map((v, i) => { const fr = frameU(v, sub, f); return { v, r: fr ? scoreU(fr, sub, f, v, [[v.tx, v.ty]]).total - 5 * i - 12 * Math.abs(Math.log(fr.s)) : -1e9 }; })
     .filter((o) => o.r > -1e8).sort((a, b) => b.r - a.r).slice(0, 4).map((o) => o.v);
 }
@@ -1430,7 +1447,7 @@ function updatePlan(ts) {
       // 场景切换要连续 3 次（约 1 秒）一致，避免标签乱跳
       if (!scene) scene = c;
       else if (c.key === scene.key) { scene.el = c.el; sceneCandN = 0; }
-      else { if (c.key === sceneCand) sceneCandN++; else { sceneCand = c.key; sceneCandN = 1; } if (sceneCandN >= 3) { scene = c; sceneCandN = 0; plan = null; fgoal = null; } }
+      else if (!(plan && (aiPhase === 'frame' || aiPhase === 'done'))) { if (c.key === sceneCand) sceneCandN++; else { sceneCand = c.key; sceneCandN = 1; } if (sceneCandN >= 3) { scene = c; sceneCandN = 0; plan = null; fgoal = null; } } // 构图完成后场景先锁住，拉近后画面变了也不重来
       const r = recommend(), key = r ? JSON.stringify([r.z, r.ev, r.preset, r.need]) : '';
       if (key === recCand) { if (++recCandN >= 3) aiRec = r; } else { recCand = key; recCandN = 1; }
     } catch (e) {}
@@ -1438,15 +1455,15 @@ function updatePlan(ts) {
   if (!feat || !scene) return;
   const sub = userBox(subject), haveAnchor = sub || feat.hz;
   if (!haveAnchor) {
-    if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; resetFrame(true); }
+    if (plan && ts - planLostAt > 2000) { plan = null; fsm = null; fgoal = null; resetFrame(true); setPhase('analyze', ts); }
     target = null;
   } else {
     planLostAt = ts;
     // 方案生成后保持住：同一个主体（位置连续）、同一个场景就不重做
     const same = plan && plan.mode === state.mode && plan.ori === userOri() && plan.scene === scene.key && (subject ? plan.at && near(plan.at, subject) < 0.3 : !plan.at);
     if (!same) {
-      const vs = rankVariants(variantsFor(sub, scene.key, state.mode, feat), sub, feat);
-      if (vs.length) { const fresh = !plan || !fsm; plan = { label: subject ? subject.label : scene.key, kind: subject ? subject.kind : 'scene', scene: scene.key, mode: state.mode, variants: vs, ori: userOri(), idx: 0, born: fresh ? ts : ts - 1000, at: subject ? { cx: subject.cx, cy: subject.cy } : null }; fgoal = null; }
+      const vs = variantsFor(sub, scene.key, state.mode, feat, 0);
+      if (vs.length) { plan = { label: subject ? subject.label : scene.key, kind: subject ? subject.kind : 'scene', scene: scene.key, mode: state.mode, variants: vs, ori: userOri(), idx: 0, step: 0, born: ts - 1000, at: subject ? { cx: subject.cx, cy: subject.cy } : null }; fgoal = null; if (aiPhase === 'done') setPhase('analyze', ts); }
       else plan = null;
     }
     if (plan) {
@@ -1464,10 +1481,13 @@ function updatePlan(ts) {
         if (!fsm) fsm = { ...fgoal };
         const [tx, ty] = toScreen(v.tx, v.ty);
         target = subject ? { x: tx, y: ty, rule: v.name, s: fgoal.s } : null;
-        // 识别稳定后自动放大并移到最佳构图位置（每个方案只自动做一次；用户手动变焦后不再抢）
-        if (state.autoFrame && subject && !plan.framed && v.fill && ts - plan.born > 900 && ts - manualZoomAt > 2500 && !capturing
-          && Math.abs(fsm.cx - fgoal.cx) < 0.04 && Math.abs(fsm.cy - fgoal.cy) < 0.04 && Math.abs(fsm.s - fgoal.s) / fgoal.s < 0.1) {
-          plan.framed = true; autoFrame();
+        // 流程：分析（稳住手机）→ 对准圆环（偏太多时）→ 显示推荐框 → 自动拉近到推荐构图 → 完成
+        const off = Math.hypot(fgoal.cx - 0.5, fgoal.cy - 0.5);
+        if (aiPhase === 'analyze' && ts - phaseAt > 1600) setPhase(off > 0.2 && fgoal.s < 1.05 ? 'aim' : 'frame', ts);
+        else if (aiPhase === 'aim' && off < 0.12) { setPhase('frame', ts); if (navigator.vibrate) navigator.vibrate(12); }
+        else if (aiPhase === 'frame' && ts - phaseAt > 1000 && !capturing) {
+          if (state.autoFrame && ts - manualZoomAt > 1500 && Math.abs(fsm.cx - fgoal.cx) < 0.05 && Math.abs(fsm.cy - fgoal.cy) < 0.05) { plan.framed = true; autoFrame(); setPhase('done', ts); }
+          else if (!state.autoFrame) setPhase('done', ts);
         }
       }
     }
@@ -1478,8 +1498,48 @@ function updatePlan(ts) {
   liveScore = liveScore == null ? sc.total : liveScore + (sc.total - liveScore) * 0.35; liveParts = sc.parts;
 }
 window.__evoAI = () => ({ feat: feat && { ...feat, L: undefined }, scene, liveScore, liveParts, plan: plan && { scene: plan.scene, idx: plan.idx, v: plan.variants.map((v) => v.name) }, subject, aiRec, cands: candidates().length }); // 调试用
+let aiPhase = 'analyze', phaseAt = 0;
+function setPhase(p, ts) { aiPhase = p; phaseAt = ts ?? performance.now(); }
+// 继续拉近：同样的构图思路，主体再大一档
+function closerFrame() {
+  if (!plan || !feat || plan.step >= 3) return; const sub = userBox(subject); if (!sub) return;
+  plan.step++; const vs = variantsFor(sub, plan.scene, state.mode, feat, plan.step); if (!vs.length) return;
+  plan.variants = vs; plan.framed = false; fgoal = null; setPhase('frame', performance.now() - 600); if (navigator.vibrate) navigator.vibrate(8);
+}
+function exitAi() { const b = document.querySelector('.modes button[data-mode="off"]'); if (b) b.click(); resetFrame(true); }
+window.__evoAuto = (sub, f, step) => { const v = autoVariant(sub, f, step || 0); return { v, fr: v && frameU(v, sub, f) }; }; // 调试用
 function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; plan.framed = false; fgoal = null; if (navigator.vibrate) navigator.vibrate(8); }
 function fitFrame() { if (plan) plan.framed = true; autoFrame(); }
+// ---- AR 动效 ----
+const PARTS = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), p: Math.random() * 6.28, r: 0.6 + Math.random() * 1.4 }));
+function drawParticles(ts, W, H, dpr) {
+  // 分析中：一片青色光点斜着流过画面，像在扫描
+  octx.save(); octx.fillStyle = '#7fe8ff';
+  for (const q of PARTS) {
+    const k = (ts / 4000 + q.p) % 1, x = ((q.x + k * 0.35) % 1) * W, y = ((q.y + k * 0.5) % 1) * H;
+    octx.globalAlpha = 0.25 + 0.6 * Math.abs(Math.sin(ts / 400 + q.p * 3)); octx.beginPath(); octx.arc(x, y, q.r * 1.6 * dpr, 0, 6.283); octx.fill();
+  }
+  octx.restore();
+}
+function drawRing(ts, W, H, dpr) {
+  // 对准圆环：圆环在推荐构图的中心，屏幕中心是准星，把准星移进圆环
+  const cx = fsm.cx * W, cy = fsm.cy * H, R = 20 * dpr * (1 + 0.06 * Math.sin(ts / 220));
+  octx.save(); octx.shadowColor = '#7fe8ff'; octx.shadowBlur = 12 * dpr; octx.strokeStyle = '#7fe8ff'; octx.lineWidth = 2.5 * dpr;
+  octx.beginPath(); octx.arc(cx, cy, R, 0, 6.283); octx.stroke();
+  const sx = W / 2, sy = H / 2, a0 = 8 * dpr; octx.fillStyle = '#fff'; octx.shadowBlur = 6 * dpr;
+  octx.beginPath(); octx.moveTo(sx, sy - a0); octx.lineTo(sx + a0 * 0.28, sy - a0 * 0.28); octx.lineTo(sx + a0, sy); octx.lineTo(sx + a0 * 0.28, sy + a0 * 0.28); octx.lineTo(sx, sy + a0); octx.lineTo(sx - a0 * 0.28, sy + a0 * 0.28); octx.lineTo(sx - a0, sy); octx.lineTo(sx - a0 * 0.28, sy - a0 * 0.28); octx.closePath(); octx.fill();
+  octx.restore();
+}
+function drawGlowFrame(ts, W, H, dpr) {
+  // 推荐构图框：发光圆角框 + 框内点阵，框外压暗
+  const f = fsm, fx = (f.cx - f.s / 2) * W, fy = (f.cy - f.s / 2) * H, fw = f.s * W, fh = f.s * H, rr = 16 * dpr;
+  octx.save(); octx.fillStyle = 'rgba(0,0,0,0.35)'; octx.beginPath(); octx.rect(0, 0, W, H); roundRect(fx, fy, fw, fh, rr, true); octx.fill('evenodd');
+  octx.save(); roundRect(fx, fy, fw, fh, rr); octx.clip(); octx.fillStyle = '#bff4ff'; const sp = 13 * dpr, ph = (ts / 900) % 1;
+  for (let y = fy + sp / 2; y < fy + fh; y += sp) for (let x = fx + sp / 2; x < fx + fw; x += sp) { octx.globalAlpha = 0.18 + 0.3 * Math.max(0, Math.sin((y - fy) / fh * 6.283 - ph * 6.283)); octx.fillRect(x - dpr, y - dpr, 2 * dpr, 2 * dpr); }
+  octx.restore();
+  octx.shadowColor = '#7fe8ff'; octx.shadowBlur = 16 * dpr; octx.strokeStyle = '#a8f0ff'; octx.lineWidth = 2.5 * dpr; roundRect(fx, fy, fw, fh, rr); octx.stroke();
+  octx.restore();
+}
 function worstPart() { let worst = null, wv = 0.03; for (const [k, v, w] of liveParts || []) if ((1 - v) * w > wv) { wv = (1 - v) * w; worst = k; } return worst; }
 function sceneText() { return scene ? t('sc_' + scene.key) + (scene.el.length ? ' · ' + scene.el.filter((e) => e !== { portrait: 'elPeople', people: 'elPeople', group: 'elPeople', street: 'elStreet', architecture: 'elBuilding', plants: 'elPlant', pet: 'elAnimal', food: 'elFood', night: 'elNight' }[scene.key]).slice(0, 3).map((e) => t(e)).join(' ') : '') : ''; }
 function recText() {
@@ -1538,6 +1598,13 @@ function drawOverlay(ts) {
     octx.beginPath(); octx.moveTo(x0 * W, y0 * H); octx.lineTo(x1 * W, y1 * H); octx.stroke(); octx.restore();
   }
   if (!aiOn) hint = rec ? '' : lv ? (levelOk ? t('level') : t('tilted', Math.abs(tilt).toFixed(1))) : '';
+  else if ((aiPhase === 'analyze' && (plan || ts - phaseAt < 2500)) || !scene) { drawParticles(ts, W, H, dpr); hint = t('analyzing'); }
+  else if (plan && fsm && (aiPhase === 'aim' || aiPhase === 'frame')) {
+    const dt = Math.min(0.1, (ts - lastDraw) / 1000), a = 1 - Math.exp(-dt / 0.35);
+    if (fgoal) { fsm.cx += (fgoal.cx - fsm.cx) * a; fsm.cy += (fgoal.cy - fsm.cy) * a; fsm.s += (fgoal.s - fsm.s) * a; }
+    if (aiPhase === 'aim') { drawRing(ts, W, H, dpr); hint = t('aimRing'); }
+    else { drawGlowFrame(ts, W, H, dpr); hint = t('framing'); }
+  }
   else if (!plan || !fsm) {
     // 没有可对齐的框：按评分给建议（风景、建筑等没有主体的场景也能用）
     if (lv && !levelOk) hint = t('straighten', Math.abs(tilt).toFixed(1));
@@ -1585,7 +1652,7 @@ function drawOverlay(ts) {
       octx.beginPath(); octx.moveTo(a0, 0); octx.lineTo(-a0 * 0.7, -a0 * 0.8); octx.lineTo(-a0 * 0.3, 0); octx.lineTo(-a0 * 0.7, a0 * 0.8); octx.closePath(); octx.fill(); octx.restore();
     }
     if (scanning) hint = t('scanning');
-    else if (ok) hint = t('aligned');
+    else if (ok) hint = t(aiPhase === 'done' ? 'aiDoneHint' : 'aligned');
     else if (!posOk) {
       // 框在右边 → 手机往右移，框就会回到中间
       const parts = [];
@@ -1607,8 +1674,8 @@ function drawOverlay(ts) {
     setText('sceneName', sceneText());
     setHidden('btnRec', !(aiRec && aiRec.need)); if (aiRec && aiRec.need) setText('recText', recText());
   }
-  setHidden('btnAlt', !(aiOn && plan && fsm && plan.variants.length > 1));
-  setHidden('btnFit', !(aiOn && fsm && plan && plan.variants[plan.idx].fill && fsm.s < 0.9));
+  setHidden('btnAlt', true); setHidden('btnFit', true);
+  setHidden('btnCloser', !(aiOn && plan && aiPhase === 'done' && subject && plan.step < 3)); setHidden('btnExit', !(aiOn && aiPhase === 'done'));
   setHidden('aiPanel', !(showBar && aiPanelOpen)); renderAiPanel();
   lastDraw = ts;
   // 提示文字至少稳定 0.5 秒才换，"构图到位"立即显示
@@ -1985,6 +2052,8 @@ function buildUI() {
   $('btnAlt').onclick = (e) => { e.stopPropagation(); nextVariant(); };
   $('btnFit').onclick = (e) => { e.stopPropagation(); fitFrame(); };
   $('btnRec').onclick = (e) => { e.stopPropagation(); applyRec(); };
+  $('btnCloser').onclick = (e) => { e.stopPropagation(); closerFrame(); };
+  $('btnExit').onclick = (e) => { e.stopPropagation(); exitAi(); };
   $('btnScene').onclick = (e) => { e.stopPropagation(); aiPanelOpen = !aiPanelOpen; _dom.delete('aiPanel'); };
   $('aiPanel').onclick = (e) => { e.stopPropagation(); aiPanelOpen = false; };
   $('lenses').addEventListener('pointerdown', onLensDown);
