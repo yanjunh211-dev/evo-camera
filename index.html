@@ -172,7 +172,7 @@
   #intro.out { opacity: 0; pointer-events: none; }
   #intro .imark { position: relative; width: min(30vw, 130px); aspect-ratio: 845 / 440; display: grid; place-items: center; }
   #intro .iring { position: absolute; width: 64%; aspect-ratio: 1; border: 1px solid var(--muted); border-radius: 50%; transform: scale(0.02); opacity: 0; animation: iring 1.5s cubic-bezier(.3,.7,.2,1) .15s forwards; }
-  #intro img { position: relative; width: 100%; height: auto; -webkit-mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); -webkit-mask-size: 260% 100%; mask-size: 260% 100%; -webkit-mask-position: 100% 0; mask-position: 100% 0; filter: blur(3px); animation: iwipe 1.05s cubic-bezier(.45,.1,.25,1) .7s forwards; }
+  #intro img { position: relative; width: 100%; height: auto; -webkit-mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); mask-image: linear-gradient(100deg, #000 0 40%, transparent 60% 100%); -webkit-mask-size: 260% 100%; mask-size: 260% 100%; -webkit-mask-position: 100% 0; mask-position: 100% 0; filter: blur(3px); animation: iwipe 1.05s cubic-bezier(.45,.1,.25,1) .25s forwards; }
   #intro .ifoot { position: absolute; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center; font-size: 10px; line-height: 1.5; letter-spacing: .08em; color: var(--muted); opacity: 0; animation: ifade .6s ease .5s forwards; }
   @keyframes iwipe { to { -webkit-mask-position: 0 0; mask-position: 0 0; filter: blur(0); } }
   @keyframes iring { 0% { opacity: 1; transform: scale(0.02); border-width: 3px; } 30% { opacity: 1; transform: scale(1); border-width: 1px; } 70% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.15); } }
@@ -408,14 +408,14 @@
 </div>
 
 <div id="intro" aria-hidden="true">
-  <div class="imark"><div class="iring"></div><img src="ribbon.png" alt=""></div>
+  <div class="imark"><img src="ribbon.png" alt=""></div>
   <div class="ifoot">EVO CAMERA<br>Web · v0.5</div>
 </div>
 <script>
   // 开场动画约 2.3 秒后淡出；点一下可以跳过
   (function () { var el = document.getElementById('intro'); if (!el) return; var done = false;
     function out() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 520); }
-    setTimeout(out, 2300); el.addEventListener('click', out); })();
+    setTimeout(out, 1900); el.addEventListener('click', out); })();
 </script>
 <div id="start">
   <div class="startopts">
