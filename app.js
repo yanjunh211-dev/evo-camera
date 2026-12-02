@@ -1343,36 +1343,44 @@ function classify(f) {
 
 // ② 构图分析：按场景列出合适的摆放方式（tx/ty 是主体在成片里的位置，fill 是主体占画面的比例）
 function variantsFor(sub, key, mode, f, step) {
-  if (!sub) { if (!f.hz) return []; const a = [V('vHzLow', 0.5, 2 / 3, 0, 'h', 'hz'), V('vHzHigh', 0.5, 1 / 3, 0, 'h', 'hz')]; return [f.sky > 0.4 ? a[0] : a[1]]; }
-  const a = autoVariant(sub, f, step || 0); return a ? [a] : [];
+  if (!sub) { if (!f.hz) return []; const a = [V('vHzLow', 0.5, 2 / 3, 0, 'h', 'hz'), V('vHzHigh', 0.5, 1 / 3, 0, 'h', 'hz')]; return f.sky > 0.4 ? a : a.reverse(); }
+  return autoVariants(sub, f, step || 0, key);
 }
-// AI 构图：按主体类型在一组位置 × 大小里逐个试，选评分最高的那个
-// 物体（车、动物、静物、点选的东西）：主体放大、放在画面中下部当前景，地平线/天际线放到上三分，背景交代环境
-// 人像：眼睛在上三分附近；合影整体居中；人物全身略偏下留头顶空间
-function autoVariant(sub, f, step) {
+// AI 构图：按主体类型在一组位置 × 大小里逐个试，打分后挑出风格不同的前三个（第一个是 AI 最推荐的，"换一个"看其他）
+// 原则：只有合影、静物、很大的主体、对称的建筑才居中；其他主体放三分线/黄金分割点，朝空的一侧留白
+// 物体：放大当前景放中下部，天际线放上三分；人像：眼睛在上三分，脸偏一侧，看的方向留空间
+function autoVariants(sub, f, step, key) {
   const face = sub.kind === 'face', group = sub.kind === 'group', person = !face && !group && (sub.kind === 'person' || sub.label === 'person');
-  let TX, TY, FILL, dim, pref, PTS;
-  if (face) { TX = [0.5, 0.42, 0.58, 1 / 3, 2 / 3]; TY = [0.3, 0.34, 0.38, 0.42]; FILL = [0.14, 0.2, 0.26, 0.34]; dim = 'h'; pref = 0.22; PTS = [[0.5, 0.36], [1 / 3, 1 / 3], [2 / 3, 1 / 3], [0.5, 0.4]]; }
-  else if (group) { TX = [0.5]; TY = [0.4, 0.45, 0.5]; FILL = [0.5, 0.6, 0.7]; dim = 'w'; pref = 0.62; PTS = [[0.5, 0.42], [0.5, 0.5]]; }
-  else if (person) { TX = [0.5, 0.42, 0.58, 1 / 3, 2 / 3]; TY = [0.5, 0.55, 0.6]; FILL = [0.45, 0.6, 0.75]; dim = 'h'; pref = 0.62; PTS = [[0.5, 0.55], [1 / 3, 0.55], [2 / 3, 0.55]]; }
-  else {
-    TX = [0.35, 0.382, 0.45, 0.5, 0.55, 0.618, 0.65]; TY = [0.5, 0.56, 0.6, 0.64, 0.68]; FILL = [0.42, 0.52, 0.62, 0.72];
-    dim = sub.w > sub.h * 1.2 ? 'w' : 'max'; pref = 0.6;
-    PTS = [[0.5, 0.618], [0.382, 0.618], [0.618, 0.618], [1 / 3, 2 / 3], [2 / 3, 2 / 3], [0.5, 0.5], [0.382, 0.5], [0.618, 0.5]];
-  }
+  const food = FOOD.has(sub.label) && sub.label !== 'potted plant', big = Math.max(sub.w, sub.h) > 0.5;
+  const centerOK = group || food || big || (key === 'architecture' && f.sym > 0.6) || sub.h / Math.max(0.01, sub.w) > 2.2;
+  let TX, TY, FILL, dim, pref;
+  if (face) { TX = [1 / 3, 0.382, 0.5, 0.618, 2 / 3]; TY = [0.3, 0.34, 0.38]; FILL = [0.14, 0.2, 0.28, 0.36]; dim = 'h'; pref = 0.2; }
+  else if (group) { TX = [0.5, 0.45, 0.55]; TY = [0.4, 0.45, 0.5]; FILL = [0.5, 0.6, 0.7]; dim = 'w'; pref = 0.62; }
+  else if (person) { TX = [1 / 3, 0.382, 0.5, 0.618, 2 / 3]; TY = [0.5, 0.55, 0.6]; FILL = [0.4, 0.55, 0.7]; dim = 'h'; pref = 0.55; }
+  else { TX = [1 / 3, 0.382, 0.5, 0.618, 2 / 3]; TY = [0.38, 0.5, 0.56, 0.618, 0.667]; FILL = [0.35, 0.45, 0.55, 0.65]; dim = sub.w > sub.h * 1.2 ? 'w' : 'max'; pref = 0.5; }
   const k = 1.25 ** step; pref = Math.min(0.92, pref * k); FILL = FILL.map((x) => Math.min(0.92, x * k));
+  // 主体放哪一侧：主体本来偏哪边就放哪边（少挪手机）；在正中间时，放到背景"重"的另一侧，空的一侧留白
+  const side = Math.abs(sub.cx - 0.5) > 0.06 ? (sub.cx < 0.5 ? -1 : 1) : (f.bx > 0.5 ? -1 : 1);
+  const PTS = [[1 / 3, 1 / 3], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 2 / 3], [0.382, 0.382], [0.618, 0.382], [0.382, 0.618], [0.618, 0.618]];
+  if (centerOK) PTS.push([0.5, 0.5], [0.5, 0.42], [0.5, 0.618]);
+  if (face) PTS.push([1 / 3, 0.34], [2 / 3, 0.34], [0.382, 0.34], [0.618, 0.34]);
   const below = f.hz && sub.cy - sub.h / 2 > f.hz.y - 0.05; // 主体在地平线下面（站在地上的前景）
-  let best = null, bs = -1e9;
+  const all = [];
   for (const tx of TX) for (const ty of TY) for (const fill of FILL) {
     const v = V('vAuto', tx, ty, fill, dim), fr = frameU(v, sub, f); if (!fr) continue;
-    let r = scoreU(fr, sub, f, { fill: pref, dim }, PTS).total;
+    let r = scoreU(fr, sub, f, { fill: pref, dim }, PTS, true).total;
     if (below) { const hy = (f.hz.y - fr.cy) / fr.s + 0.5; r += 10 * Math.exp(-(((hy - 0.33) / 0.08) ** 2)); } // 天际线在上三分
-    r -= fr.s > 1 ? 30 * (fr.s - 1) : 4 * Math.abs(Math.log(fr.s)); // 要后退很费事；放大（长焦压缩感）基本不扣
-    r -= 12 * Math.max(0, Math.hypot(fr.cx - 0.5, fr.cy - 0.5) - 0.15); // 太偏的话要大幅挪手机
-    if (r > bs) { bs = r; best = v; }
+    const sx = Math.sign(tx - 0.5);
+    if (sx === 0) r -= centerOK ? 0 : 14; else r += sx === side ? 6 : 0; // 不该居中的不居中；顺着主体原来的一侧
+    r -= fr.s > 1 ? 30 * (fr.s - 1) : 4 * Math.abs(Math.log(fr.s));
+    r -= 12 * Math.max(0, Math.hypot(fr.cx - 0.5, fr.cy - 0.5) - 0.2);
+    v.desc = tx < 0.45 ? (ty < 0.45 ? 'vLeftTop' : ty > 0.55 ? 'vLeftBottom' : 'vThirdL') : tx > 0.55 ? (ty < 0.45 ? 'vRightTop' : ty > 0.55 ? 'vRightBottom' : 'vThirdR') : 'vCenter';
+    all.push({ v, r });
   }
-  if (best) best.desc = best.tx < 0.45 ? 'vThirdL' : best.tx > 0.55 ? 'vThirdR' : 'vCenter';
-  return best;
+  all.sort((a, b) => b.r - a.r);
+  const out = [], used = new Set();
+  for (const o of all) { if (used.has(o.v.desc)) continue; used.add(o.v.desc); out.push(o.v); if (out.length >= 3) break; }
+  return out;
 }
 // 某个摆放方式对应的取景框（用户坐标，s 是框相对当前画面的大小）
 function frameU(v, sub, f) {
@@ -1384,7 +1392,7 @@ function frameU(v, sub, f) {
 }
 
 // ③ 审美评分：主体位置、大小、完整度、地平线、水平、平衡感，按场景加权，0–100
-function scoreU(fr, sub, f, v, pts) {
+function scoreU(fr, sub, f, v, pts, noBal) {
   const P = [], map = (x, y) => [(x - fr.cx) / fr.s + 0.5, (y - fr.cy) / fr.s + 0.5];
   if (sub) {
     const [u, w] = map(sub.cx, sub.cy - (sub.kind === 'face' ? sub.h * 0.1 : 0)); // 人脸按眼睛位置算
@@ -1403,7 +1411,7 @@ function scoreU(fr, sub, f, v, pts) {
   if (ang != null) P.push(['level', Math.exp(-((ang / 2.5) ** 2)), f.hz || (scene && (scene.key === 'architecture' || scene.key === 'landscape')) ? 0.25 : 0.1]);
   if (!sub && scene && scene.key === 'architecture') P.push(['symmetry', f.sym, 0.25]); // 建筑：对称、竖线不歪
   else if (!sub && !f.hz) P.push(['focus', f.focus, 0.3]); // 没有明确主体：看画面有没有视觉焦点
-  const bx = map(f.bx, f.by)[0]; P.push(['balance', Math.max(0, 1 - Math.abs(bx - 0.5) * 2.5), 0.1]);
+  const bx = map(f.bx, f.by)[0]; if (!noBal) P.push(['balance', Math.max(0, 1 - Math.abs(bx - 0.5) * 2.5), 0.1]);
   let sw = 0, sv = 0; for (const [, val, w] of P) { sw += w; sv += val * w; }
   return { total: Math.round(35 + 65 * (sw ? sv / sw : 0.5)), parts: P };
 }
@@ -1504,11 +1512,11 @@ function setPhase(p, ts) { aiPhase = p; phaseAt = ts ?? performance.now(); }
 function closerFrame() {
   if (!plan || !feat || plan.step >= 3) return; const sub = userBox(subject); if (!sub) return;
   plan.step++; const vs = variantsFor(sub, plan.scene, state.mode, feat, plan.step); if (!vs.length) return;
-  plan.variants = vs; plan.framed = false; fgoal = null; setPhase('frame', performance.now() - 600); if (navigator.vibrate) navigator.vibrate(8);
+  plan.variants = vs; plan.idx = 0; plan.framed = false; fgoal = null; setPhase('frame', performance.now() - 600); if (navigator.vibrate) navigator.vibrate(8);
 }
 function exitAi() { const b = document.querySelector('.modes button[data-mode="off"]'); if (b) b.click(); resetFrame(true); }
-window.__evoAuto = (sub, f, step) => { const v = autoVariant(sub, f, step || 0); return { v, fr: v && frameU(v, sub, f) }; }; // 调试用
-function nextVariant() { if (!plan) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.born = performance.now() - 400; plan.framed = false; fgoal = null; if (navigator.vibrate) navigator.vibrate(8); }
+window.__evoAuto = (sub, f, step, key) => autoVariants(sub, f, step || 0, key || 'general').map((v) => [v.desc, +v.tx.toFixed(2), +v.ty.toFixed(2), v.fill]); // 调试用
+function nextVariant() { if (!plan || plan.variants.length < 2) return; plan.idx = (plan.idx + 1) % plan.variants.length; plan.framed = false; fgoal = null; setPhase('frame', performance.now() - 400); if (navigator.vibrate) navigator.vibrate(8); }
 function fitFrame() { if (plan) plan.framed = true; autoFrame(); }
 // ---- AR 动效 ----
 const PARTS = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), p: Math.random() * 6.28, r: 0.6 + Math.random() * 1.4 }));
@@ -1674,7 +1682,7 @@ function drawOverlay(ts) {
     setText('sceneName', sceneText());
     setHidden('btnRec', !(aiRec && aiRec.need)); if (aiRec && aiRec.need) setText('recText', recText());
   }
-  setHidden('btnAlt', true); setHidden('btnFit', true);
+  setHidden('btnAlt', !(aiOn && plan && aiPhase === 'done' && plan.variants.length > 1)); setHidden('btnFit', true);
   setHidden('btnCloser', !(aiOn && plan && aiPhase === 'done' && subject && plan.step < 3)); setHidden('btnExit', !(aiOn && aiPhase === 'done'));
   setHidden('aiPanel', !(showBar && aiPanelOpen)); renderAiPanel();
   lastDraw = ts;
