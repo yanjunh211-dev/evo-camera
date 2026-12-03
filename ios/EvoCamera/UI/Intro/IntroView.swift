@@ -1,71 +1,82 @@
 import SwiftUI
+import UIKit
 
-/// 开场动画：陶土橙莫比乌斯丝带沿中心线"一笔画出"，画完淡出进相机（约 2 秒，点一下可跳过）。
-/// 和网页版一样：用一支很粗、边缘柔和的笔沿丝带中心线描过去，笔画到哪里丝带就显出到哪里。
+/// 开场动画（方案 B · 光点汇聚）：陶土橙光点从四周飞来，拼成丝带，然后丝带显出、整页淡出进相机。
+/// 和 AI 构图的扫描光点是同一种语言。约 2 秒，点一下可跳过。
 struct IntroView: View {
     var onFinish: () -> Void
     @EnvironmentObject private var settings: AppSettings
     @State private var start = Date()
     @State private var finished = false
+    @State private var dots: [Dot] = []
 
-    private let drawDelay = 0.15, drawDuration = 1.3
+    struct Dot {
+        var target: CGPoint   // 丝带上的位置（0–1）
+        var from: CGPoint     // 起点（相对丝带框，可以在框外很远）
+        var delay: Double
+    }
 
     var body: some View {
         let p = settings.palette
         GeometryReader { geo in
-            let w = min(geo.size.width * 0.34, 150)
+            let w = min(geo.size.width * 0.36, 160)
             let h = w * RibbonStroke.canvasSize.height / RibbonStroke.canvasSize.width
             TimelineView(.animation) { tl in
                 let t = tl.date.timeIntervalSince(start)
-                let prog = CGFloat(Self.ease(clamp((t - drawDelay) / drawDuration, 0, 1)))
-                let fullOpacity = clamp((t - 1.4) / 0.35, 0, 1)
-                let footOpacity = clamp((t - 0.5) / 0.6, 0, 1)
+                let reveal = clamp((t - 1.15) / 0.35, 0, 1)
                 ZStack {
                     p.bg.ignoresSafeArea()
-                    ZStack {
-                        Image("Ribbon").resizable().frame(width: w, height: h)
-                            .mask(
-                                Canvas { ctx, size in
-                                    let rect = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
-                                    let path = RibbonStroke.path(in: rect).trimmedPath(from: 0, to: prog)
-                                    let lw = RibbonStroke.penWidth * w / RibbonStroke.canvasSize.width
-                                    ctx.addFilter(.blur(radius: lw * 0.09))
-                                    ctx.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
-                                }
-                                .frame(width: w * 1.3, height: h * 1.6)
-                            )
-                        Image("Ribbon").resizable().frame(width: w, height: h).opacity(fullOpacity)
+                    Canvas { ctx, size in
+                        let ox = (size.width - w) / 2, oy = (size.height - h) / 2
+                        let dotColor = Color(hex: 0xD97757)
+                        for d in dots {
+                            let u = Self.easeOut(clamp((t - 0.15 - d.delay) / 0.9, 0, 1))
+                            let x = d.from.x + (d.target.x - d.from.x) * u
+                            let y = d.from.y + (d.target.y - d.from.y) * u
+                            let a = (1 - reveal) * (0.35 + 0.65 * u)
+                            let r: CGFloat = 1.7
+                            ctx.fill(Path(ellipseIn: CGRect(x: ox + x * w - r, y: oy + y * h - r, width: r * 2, height: r * 2)),
+                                     with: .color(dotColor.opacity(a)))
+                        }
                     }
-                    .offset(y: -geo.size.height * 0.06)
-
-                    VStack {
-                        Spacer()
-                        Text("EVO CAMERA")
-                            .font(.system(size: 10, weight: .medium))
-                            .tracking(0.8)
-                            .foregroundStyle(p.muted)
-                            .opacity(footOpacity)
-                            .padding(.bottom, 22)
-                    }
+                    .allowsHitTesting(false)
+                    Image("Ribbon").resizable().frame(width: w, height: h).opacity(reveal)
                 }
+                .offset(y: 0)
             }
             .contentShape(Rectangle())
             .onTapGesture { finish() }
         }
         .onAppear {
+            dots = Self.makeDots()
             start = Date()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { finish() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) { finish() }
         }
     }
 
-    /// 和网页版一样的缓动曲线 cubic-bezier(.35,.15,.45,.95)
-    static func ease(_ x: Double) -> Double {
-        let x1 = 0.35, y1 = 0.15, x2 = 0.45, y2 = 0.95
-        func bx(_ t: Double) -> Double { 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t }
-        func by(_ t: Double) -> Double { 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t }
-        var lo = 0.0, hi = 1.0
-        for _ in 0..<20 { let m = (lo + hi) / 2; if bx(m) < x { lo = m } else { hi = m } }
-        return by((lo + hi) / 2)
+    static func easeOut(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
+
+    /// 从丝带图片的不透明像素里取点，每个点给一个四周的随机起点
+    static func makeDots() -> [Dot] {
+        guard let cg = UIImage(named: "Ribbon")?.cgImage else { return [] }
+        let W = 114, H = 60
+        var px = [UInt8](repeating: 0, count: W * H * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+            return true
+        }
+        guard ok else { return [] }
+        var out: [Dot] = []
+        for y in stride(from: 0, to: H, by: 2) {
+            for x in stride(from: 0, to: W, by: 2) where px[(y * W + x) * 4 + 3] > 140 {
+                let target = CGPoint(x: (CGFloat(x) + 0.5) / CGFloat(W), y: (CGFloat(y) + 0.5) / CGFloat(H))
+                let from = CGPoint(x: 0.5 + CGFloat.random(in: -1.1...1.1), y: 0.5 + CGFloat.random(in: -2.5...2.5))
+                out.append(Dot(target: target, from: from, delay: Double.random(in: 0...0.35)))
+            }
+        }
+        return out
     }
 
     private func finish() {
