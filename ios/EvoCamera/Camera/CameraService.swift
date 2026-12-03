@@ -1,0 +1,322 @@
+import AVFoundation
+import Combine
+import CoreImage
+import UIKit
+
+/// 相机硬件：打开 / 切换镜头、变焦、对焦、曝光、闪光灯、拍照。
+/// 只管硬件，不管滤镜和构图；每一帧画面通过 onVideoFrame 交给 FramePipeline。
+final class CameraService: NSObject, ObservableObject {
+    enum CameraError: LocalizedError {
+        case noCamera, notAuthorized, captureFailed
+        var errorDescription: String? {
+            switch self {
+            case .noCamera: return "No camera available"
+            case .notAuthorized: return "Camera access denied"
+            case .captureFailed: return "Capture failed"
+            }
+        }
+    }
+
+    // MARK: 给界面用（主线程）
+    @Published private(set) var isRunning = false
+    @Published private(set) var position: AVCaptureDevice.Position = .back
+    /// 当前变焦（用户看到的倍数：1 = 主摄）
+    @Published private(set) var zoom: CGFloat = 1
+    /// 镜头按钮（比如 0.5、1、2、5）
+    @Published private(set) var lensStops: [CGFloat] = [1]
+    @Published private(set) var hasFlash = false
+    @Published private(set) var authorized: Bool?
+    @Published private(set) var info = ""
+
+    let session = AVCaptureSession()
+    /// 相机画面回调（在 videoQueue 上）
+    var onVideoFrame: ((CVPixelBuffer, CMTime) -> Void)?
+    var onAudioSample: ((CMSampleBuffer) -> Void)?
+    let videoQueue = DispatchQueue(label: "evo.camera.video", qos: .userInteractive)
+
+    private let sessionQueue = DispatchQueue(label: "evo.camera.session")
+    private let videoOutput = AVCaptureVideoDataOutput()
+    private let audioOutput = AVCaptureAudioDataOutput()
+    private let photoOutput = AVCapturePhotoOutput()
+    private var videoInput: AVCaptureDeviceInput?
+    private var audioInput: AVCaptureDeviceInput?
+    private var device: AVCaptureDevice?
+    /// 硬件 zoom 因子 / 用户倍数（超广角设备上 1× 对应硬件 2.0）
+    private var zoomScale: CGFloat = 1
+    private var mode: CaptureMode = .photo
+    private var currentPosition: AVCaptureDevice.Position = .back
+    private var configured = false
+    private var photoDelegates: [Int64: PhotoDelegate] = [:]
+    static let maxUserZoom: CGFloat = 25
+
+    // MARK: 启动
+
+    func start(mode: CaptureMode) {
+        Task {
+            var granted = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+            if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                granted = await AVCaptureDevice.requestAccess(for: .video)
+            }
+            await MainActor.run { self.authorized = granted }
+            guard granted else { return }
+            sessionQueue.async {
+                if !self.configured { self.configure(position: .back, mode: mode) }
+                if !self.session.isRunning { self.session.startRunning() }
+                let running = self.session.isRunning
+                DispatchQueue.main.async { self.isRunning = running }
+            }
+        }
+    }
+
+    func stop() {
+        sessionQueue.async {
+            if self.session.isRunning { self.session.stopRunning() }
+            DispatchQueue.main.async { self.isRunning = false }
+        }
+    }
+
+    private func pickDevice(_ position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        let types: [AVCaptureDevice.DeviceType] = position == .back
+            ? [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+            : [.builtInTrueDepthCamera, .builtInWideAngleCamera]
+        let found = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: position).devices
+        for t in types { if let d = found.first(where: { $0.deviceType == t }) { return d } }
+        return found.first
+    }
+
+    /// 选一个 4:3、宽 1920 左右、能 30 帧的取景格式（画面清楚又不卡），同时支持 1200 万像素拍照
+    private func pickPhotoFormat(_ d: AVCaptureDevice) -> AVCaptureDevice.Format? {
+        let candidates = d.formats.filter { f in
+            let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            let ratio = CGFloat(dim.width) / CGFloat(dim.height)
+            return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440 && dim.width <= 2016
+                && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
+                && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        }
+        func maxPhoto(_ f: AVCaptureDevice.Format) -> Int32 { f.supportedMaxPhotoDimensions.map { $0.width * $0.height }.max() ?? 0 }
+        return candidates.max { a, b in
+            let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
+            if da.width != db.width { return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920) }
+            return maxPhoto(a) < maxPhoto(b)
+        }
+    }
+
+    /// 在 sessionQueue 上调用
+    private func configure(position: AVCaptureDevice.Position, mode: CaptureMode) {
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+
+        guard let d = pickDevice(position) else { return }
+        if let old = videoInput { session.removeInput(old); videoInput = nil }
+        guard let input = try? AVCaptureDeviceInput(device: d), session.canAddInput(input) else { return }
+
+        if mode == .photo {
+            session.sessionPreset = .inputPriority
+        } else {
+            session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
+        }
+        session.addInput(input)
+        videoInput = input
+        device = d
+
+        if mode == .photo, let fmt = pickPhotoFormat(d) {
+            if (try? d.lockForConfiguration()) != nil {
+                d.activeFormat = fmt
+                d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
+                d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
+                d.unlockForConfiguration()
+            }
+        } else if mode == .photo {
+            session.sessionPreset = .photo
+        }
+
+        if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
+            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            videoOutput.alwaysDiscardsLateVideoFrames = true
+            videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
+            session.addOutput(videoOutput)
+        }
+        if !session.outputs.contains(photoOutput), session.canAddOutput(photoOutput) {
+            session.addOutput(photoOutput)
+        }
+        photoOutput.maxPhotoQualityPrioritization = .quality
+        // 拍照分辨率：选 1200 万像素左右（和网页版"高清拍照"一致；4800 万太大太慢）
+        let dims = d.activeFormat.supportedMaxPhotoDimensions
+        if let best = dims.filter({ $0.width <= 4100 }).max(by: { $0.width * $0.height < $1.width * $1.height }) ?? dims.first {
+            photoOutput.maxPhotoDimensions = best
+        }
+
+        // 录像模式才要麦克风（拍照模式不弹麦克风权限）
+        if mode == .video {
+            if audioInput == nil, let mic = AVCaptureDevice.default(for: .audio), let ai = try? AVCaptureDeviceInput(device: mic), session.canAddInput(ai) {
+                session.addInput(ai); audioInput = ai
+            }
+            if !session.outputs.contains(audioOutput), session.canAddOutput(audioOutput) {
+                audioOutput.setSampleBufferDelegate(self, queue: videoQueue)
+                session.addOutput(audioOutput)
+            }
+        } else {
+            if let ai = audioInput { session.removeInput(ai); audioInput = nil }
+            if session.outputs.contains(audioOutput) { session.removeOutput(audioOutput) }
+        }
+
+        // 画面统一转成竖屏；前置镜像（和照镜子一样）
+        for output in [videoOutput as AVCaptureOutput, photoOutput] {
+            if let c = output.connection(with: .video) {
+                if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
+                if c.isVideoMirroringSupported {
+                    c.automaticallyAdjustsVideoMirroring = false
+                    c.isVideoMirrored = position == .front
+                }
+            }
+        }
+        if let c = videoOutput.connection(with: .video), c.isVideoStabilizationSupported {
+            c.preferredVideoStabilizationMode = mode == .video ? .cinematicExtended : .off
+        }
+
+        // 变焦：超广角设备上硬件 zoom 1.0 = 0.5×
+        let switchOver = d.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        let hasUltra = d.deviceType == .builtInTripleCamera || d.deviceType == .builtInDualWideCamera
+        zoomScale = hasUltra ? (switchOver.first ?? 2) : 1
+        var stops: [CGFloat] = []
+        if hasUltra { stops.append(0.5) }
+        stops.append(1)
+        if position == .back { stops.append(2) }
+        if d.deviceType == .builtInTripleCamera || d.deviceType == .builtInDualCamera, let tele = switchOver.last {
+            let t = (tele / zoomScale * 10).rounded() / 10
+            if t > 2.4 { stops.append(t) }
+        }
+        let flash = d.hasFlash
+        self.mode = mode
+        self.currentPosition = position
+        configured = true
+        applyZoom(1, ramp: false)
+        let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · photo \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height)"
+        DispatchQueue.main.async {
+            self.position = position
+            self.lensStops = stops
+            self.hasFlash = flash
+            self.zoom = 1
+            self.info = desc
+        }
+    }
+
+    func switchMode(_ mode: CaptureMode) {
+        sessionQueue.async {
+            guard self.configured, mode != self.mode else { return }
+            if mode == .video, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                let sem = DispatchSemaphore(value: 0)
+                AVCaptureDevice.requestAccess(for: .audio) { _ in sem.signal() }
+                sem.wait()
+            }
+            self.configure(position: self.currentPosition, mode: mode)
+        }
+    }
+
+    func flip() {
+        sessionQueue.async {
+            self.configure(position: self.currentPosition == .back ? .front : .back, mode: self.mode)
+        }
+    }
+
+    // MARK: 变焦
+
+    var minZoom: CGFloat { lensStops.first ?? 1 }
+
+    /// 设置变焦（用户倍数）。ramp：镜头按钮平滑过渡
+    func setZoom(_ z: CGFloat, ramp: Bool = false) {
+        sessionQueue.async { self.applyZoom(z, ramp: ramp) }
+    }
+
+    private func applyZoom(_ z: CGFloat, ramp: Bool) {
+        guard let d = device else { return }
+        let lo = d.minAvailableVideoZoomFactor
+        let hi = min(d.maxAvailableVideoZoomFactor, CameraService.maxUserZoom * zoomScale)
+        let factor = clamp(z * zoomScale, lo, hi)
+        guard (try? d.lockForConfiguration()) != nil else { return }
+        if ramp { d.ramp(toVideoZoomFactor: factor, withRate: 8) } else { d.videoZoomFactor = factor }
+        d.unlockForConfiguration()
+        let user = factor / zoomScale
+        DispatchQueue.main.async { self.zoom = user }
+    }
+
+    // MARK: 对焦 / 曝光
+
+    /// 点对焦。point：竖屏取景画面里的位置（0–1，左上原点，整幅画面坐标）
+    func focus(at point: CGPoint) {
+        sessionQueue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            // 竖屏画面坐标 → 传感器坐标（传感器是横的）
+            let x = self.currentPosition == .front ? 1 - point.x : point.x
+            let p = CGPoint(x: point.y, y: 1 - x)
+            if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = p; d.focusMode = .autoFocus }
+            if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = p; d.exposureMode = .autoExpose }
+            d.isSubjectAreaChangeMonitoringEnabled = true
+            d.unlockForConfiguration()
+        }
+    }
+
+    /// 回到连续自动对焦
+    func resetFocus() {
+        sessionQueue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+            if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+            d.unlockForConfiguration()
+        }
+    }
+
+    /// 曝光补偿（EV）
+    func setExposureBias(_ ev: Double) {
+        sessionQueue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            let v = clamp(Float(ev), d.minExposureTargetBias, d.maxExposureTargetBias)
+            d.setExposureTargetBias(v, completionHandler: nil)
+            d.unlockForConfiguration()
+        }
+    }
+
+    // MARK: 拍照
+
+    /// 拍一张（竖屏、已镜像的高清原图）
+    func capturePhoto(flash: FlashMode, completion: @escaping (Result<CIImage, Error>) -> Void) {
+        sessionQueue.async {
+            let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+            settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
+            settings.photoQualityPrioritization = .balanced
+            if self.photoOutput.supportedFlashModes.contains(flash.avMode) { settings.flashMode = flash.avMode }
+            let id = settings.uniqueID
+            let delegate = PhotoDelegate { [weak self] result in
+                self?.sessionQueue.async { self?.photoDelegates[id] = nil }
+                completion(result)
+            }
+            self.photoDelegates[id] = delegate
+            self.photoOutput.capturePhoto(with: settings, delegate: delegate)
+        }
+    }
+
+    /// 当前画面的宽高比（宽 / 高，竖屏）
+    var frameAspect: CGFloat { mode == .photo ? 3.0 / 4 : 9.0 / 16 }
+}
+
+extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if output === audioOutput { onAudioSample?(sampleBuffer); return }
+        guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        onVideoFrame?(pb, CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+    }
+}
+
+private final class PhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
+    private let done: (Result<CIImage, Error>) -> Void
+    init(done: @escaping (Result<CIImage, Error>) -> Void) { self.done = done }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        if let error { done(.failure(error)); return }
+        guard let data = photo.fileDataRepresentation(),
+              let img = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
+            done(.failure(CameraService.CameraError.captureFailed)); return
+        }
+        done(.success(img))
+    }
+}

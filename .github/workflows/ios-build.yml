@@ -1,0 +1,61 @@
+# 每次改了 ios/ 里的代码，自动在苹果电脑（GitHub 提供的 macOS 机器）上编译一遍，检查有没有错。
+# 不需要任何密钥，也不会上传到 TestFlight。
+name: iOS build check
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios-*.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios-*.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build for iOS Simulator
+        run: |
+          set -o pipefail
+          cd ios
+          xcodebuild -project EvoCamera.xcodeproj -scheme EvoCamera \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Show compile errors
+        if: failure()
+        run: |
+          cd ios
+          grep -E "^/.*error:" build.log | sort -u | head -40 | while IFS= read -r line; do
+            f=$(echo "$line" | cut -d: -f1 | sed "s|$GITHUB_WORKSPACE/||"); l=$(echo "$line" | cut -d: -f2)
+            msg=$(echo "$line" | cut -d: -f4- )
+            echo "::error file=$f,line=$l::$msg"
+          done
+          grep -E "error:" build.log | sort -u | head -80
+
+      - name: Keep build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ios/build.log
+          retention-days: 7

@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "Evo 相机";
+"NSCameraUsageDescription" = "Evo 相机需要使用相机来拍照、录像，并在手机上实时推荐构图。";
+"NSMicrophoneUsageDescription" = "Evo 相机录像时需要录制声音。";
+"NSPhotoLibraryAddUsageDescription" = "Evo 相机需要把拍好的照片和视频存到你的相册。";
