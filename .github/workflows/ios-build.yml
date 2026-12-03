@@ -14,13 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  sanity:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo ok
-
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
