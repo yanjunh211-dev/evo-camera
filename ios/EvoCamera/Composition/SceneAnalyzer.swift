@@ -131,17 +131,6 @@ enum SceneAnalyzer {
         return f
     }
 
-    /// 某个区域的平均亮度（判断逆光人脸用）
-    static func regionLuminance(_ f: SceneFeatures, _ r: CGRect) -> CGFloat {
-        guard f.width > 0 else { return f.mean }
-        let x0 = max(0, Int((r.minX * CGFloat(f.width)).rounded(.down))), x1 = min(f.width - 1, Int((r.maxX * CGFloat(f.width)).rounded(.up)))
-        let y0 = max(0, Int((r.minY * CGFloat(f.height)).rounded(.down))), y1 = min(f.height - 1, Int((r.maxY * CGFloat(f.height)).rounded(.up)))
-        guard x1 >= x0, y1 >= y0 else { return f.mean }
-        var s: Float = 0, k = 0
-        for y in y0...y1 { for x in x0...x1 { s += f.lum[y * f.width + x]; k += 1 } }
-        return k > 0 ? CGFloat(s / Float(k)) : f.mean
-    }
-
     // MARK: 场景分类
 
     static let vehicleLabels: Set<String> = ["vehicle", "car", "bicycle", "motorcycle", "boat", "bus", "train", "truck", "aircraft", "airplane", "automobile", "scooter"]

@@ -100,6 +100,7 @@ ios/
 1. 打开 https://github.com/yanjunh211-dev/evo-camera/actions/workflows/ios-testflight.yml
 2. 右边点 **Run workflow** → 分支选 **main** → 绿色 **Run workflow**。
    （这个按钮要等 PR 合并进 main 之后才会出现；在那之前，Claude 推送时在提交说明里写 `[testflight]` 也会自动上传。）
+   每次上传成功后，会自动把 TestFlight 里更旧的版本设为"过期"（苹果不允许删除 build，过期后测试员就看不到了），只留最新一版。
 3. 等 10–20 分钟，出现绿色对勾 ✅ 就是上传成功。红色叉 ❌ 的话把页面截图发给 Claude。
 4. 再等 10–30 分钟，苹果处理完后：
    - 打开 App Store Connect → 你的 App → **TestFlight** 标签，能看到新版本。

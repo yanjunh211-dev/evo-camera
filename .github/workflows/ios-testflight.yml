@@ -93,6 +93,11 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee export.log | grep -vE "^\s*$" | tail -60
           grep -qE "EXPORT SUCCEEDED|Upload succeeded|Uploaded" export.log
 
+      - name: Expire older TestFlight builds
+        # 新版上传成功后，把 TestFlight 里更旧的版本设为“过期”，只留最新的一个
+        continue-on-error: true
+        run: python3 ios/scripts/expire_old_builds.py ${{ github.run_number }}
+
       - name: Done
         run: echo "上传成功！大约 10–30 分钟后，在 App Store Connect > TestFlight 里能看到第 ${{ github.run_number }} 版（build ${{ github.run_number }}）。"
 

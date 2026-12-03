@@ -21,6 +21,7 @@ targets:
       - path: EvoCamera
         excludes:
           - "Info.plist"
+          - "**/*.md"
     info:
       path: EvoCamera/Info.plist
       properties:
@@ -30,6 +31,7 @@ targets:
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, zh-Hans]
         LSRequiresIPhoneOS: true
+        UIAppFonts: [CormorantGaramond-SemiBold.ttf]
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:

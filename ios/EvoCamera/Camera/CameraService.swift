@@ -221,8 +221,6 @@ final class CameraService: NSObject, ObservableObject {
 
     // MARK: 变焦
 
-    var minZoom: CGFloat { lensStops.first ?? 1 }
-
     /// 设置变焦（用户倍数）。ramp：镜头按钮平滑过渡
     func setZoom(_ z: CGFloat, ramp: Bool = false) {
         sessionQueue.async { self.applyZoom(z, ramp: ramp) }
@@ -252,16 +250,6 @@ final class CameraService: NSObject, ObservableObject {
             if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = p; d.focusMode = .autoFocus }
             if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = p; d.exposureMode = .autoExpose }
             d.isSubjectAreaChangeMonitoringEnabled = true
-            d.unlockForConfiguration()
-        }
-    }
-
-    /// 回到连续自动对焦
-    func resetFocus() {
-        sessionQueue.async {
-            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
-            if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
-            if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
             d.unlockForConfiguration()
         }
     }
