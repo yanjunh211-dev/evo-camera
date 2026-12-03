@@ -79,10 +79,11 @@
   #engine { left: 12px; pointer-events: auto; cursor: pointer; }
   .top { min-height: 50px; padding-top: 14px; padding-bottom: 6px; }
   .iconbtn { position: relative; }
-  .iconbtn .badge { position: absolute; right: -2px; bottom: -2px; font-style: normal; font-size: 10px; font-weight: 700; background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 1px 4px; line-height: 1.2; }
+  .iconbtn .badge { position: absolute; right: -3px; top: -1px; font-style: normal; font-size: 9px; font-weight: 700; font-family: var(--mono); letter-spacing: .02em; background: color-mix(in srgb, var(--accent) 15%, var(--bg)); color: var(--accent); border-radius: 999px; padding: 0 4px; line-height: 14px; }
   .iconbtn .badge:empty { display: none; }
   #flashSlash { display: none; }
   #btnFlash.off #flashSlash { display: inline; }
+  #flashSlash .gap { stroke: var(--bg); stroke-width: 4.5; }
   .pillbtn { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 13px; font-weight: 600; font-family: var(--mono); }
   #lenses { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(20,20,18,0.45); }
   #planbar { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; }
@@ -229,11 +230,13 @@
   body.frontcam .tool[data-tool=mode], body.frontcam #btnAuto { display: none; } /* 前置摄像头不做 AI 构图 */
   body.vidmode .tools, body.frontcam .tools { grid-template-columns: repeat(5, 1fr); }
   .tools { display: grid; grid-template-columns: repeat(6, 1fr); padding: 2px max(8px, env(safe-area-inset-left, 0px)); }
-  .tool { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; color: var(--fg); padding: 4px 0; position: relative; }
+  .tool { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; font-weight: 500; letter-spacing: .02em; color: var(--muted); padding: 4px 0; position: relative; }
+  .tool svg { color: var(--fg); }
   .tool svg { width: 24px; height: 24px; transform: rotate(var(--rot)); transition: transform .4s var(--ease); }
-  .tool i { position: absolute; top: 0; left: 50%; margin-left: 9px; font-style: normal; font-size: 9.5px; font-weight: 700; color: var(--accent); font-family: var(--mono); }
+  .tool i { position: absolute; top: -1px; left: 50%; margin-left: 8px; font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .02em; color: var(--accent); font-family: var(--mono); background: color-mix(in srgb, var(--accent) 15%, var(--bg)); border-radius: 999px; padding: 0 4px; line-height: 14px; }
+  .tool i:empty { display: none; }
   .tool[aria-expanded="true"] span, .tool[aria-pressed="true"] span { color: var(--accent); font-weight: 650; }
-  .tool[aria-expanded="true"] svg { color: var(--accent); }
+  .tool[aria-expanded="true"] svg, .tool[aria-pressed="true"] svg { color: var(--accent); }
   .controls { display: flex; justify-content: space-between; align-items: center; padding: 2px max(24px, env(safe-area-inset-left, 0px)) 0; }
   #thumb, #btnFilter { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
   #btnFilter { padding: 0; background: conic-gradient(#c96442, #e0a458, #7fb58f, #6d8fc9, #b07cc6, #c96442); padding: 2px; border: 0; }
@@ -272,11 +275,11 @@
     <div class="captabs" id="capSeg"><div id="capTrack"><button data-cap="video" aria-pressed="false" data-i18n="video"></button><button data-cap="photo" aria-pressed="true" data-i18n="photo"></button></div></div>
     <div class="spacer"></div>
     <button class="iconbtn plain" id="btnFlash" data-i18n-label="flash">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/><path id="flashSlash" d="M4 4l16 16" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 2.8 5.9 12.9a.7.7 0 0 0 .56 1.1h4.9l-1.2 7.2 7.5-10.1a.7.7 0 0 0-.56-1.1h-4.9z"/><g id="flashSlash"><path class="gap" d="M4.5 4.5l15 15"/><path d="M4.5 4.5l15 15"/></g></svg>
       <i class="badge" id="flashBadge"></i>
     </button>
     <button class="iconbtn plain" id="btnAuto" aria-pressed="false" data-i18n-label="autoShoot">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9.5 15l2.5-6 2.5 6M10.4 13h3.2"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 8V6.3a2.5 2.5 0 0 1 2.5-2.5H8M16 3.8h1.7a2.5 2.5 0 0 1 2.5 2.5V8M20.2 16v1.7a2.5 2.5 0 0 1-2.5 2.5H16M8 20.2H6.3a2.5 2.5 0 0 1-2.5-2.5V16"/><path d="M9.3 15.6 12 8.4l2.7 7.2M10.3 13.1h3.4"/></svg>
     </button>
   </div>
   <div id="stage">
@@ -315,24 +318,24 @@
       <div class="tp" data-tp="filter"><div class="filters" id="filters" role="group" data-i18n-label="filtersLabel"></div></div>
     </div>
     <div class="tools" id="tools">
-      <button class="tool" data-tool="mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="tlMode"></span><i id="tvMode"></i></button>
-      <button class="tool" data-tool="ev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h6M17 9v6M14 12h6"/></svg><span data-i18n="tlEv"></span><i id="tvEv"></i></button>
-      <button class="tool" data-tool="wb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg><span data-i18n="tlWb"></span><i id="tvWb"></i></button>
-      <button class="tool" id="btnRatio" data-i18n-label="ratio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/></svg><span data-i18n="tlRatio"></span><i id="tvRatio"></i></button>
-      <button class="tool" id="btnTimer" data-i18n-label="timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg><span data-i18n="tlTimer"></span><i id="timerBadge"></i></button>
-      <button class="tool" id="btnImport" data-i18n-label="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></svg><span data-i18n="tlImport"></span><i></i></button>
+      <button class="tool" data-tool="mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 8V6.3a2.5 2.5 0 0 1 2.5-2.5H8M16 3.8h1.7a2.5 2.5 0 0 1 2.5 2.5V8M20.2 16v1.7a2.5 2.5 0 0 1-2.5 2.5H16M8 20.2H6.3a2.5 2.5 0 0 1-2.5-2.5V16"/><path d="M11.4 7.6c.4 2.3 1.9 3.8 4.2 4.2-2.3.4-3.8 1.9-4.2 4.2-.4-2.3-1.9-3.8-4.2-4.2 2.3-.4 3.8-1.9 4.2-4.2z" fill="currentColor" stroke-width="1"/><circle cx="16" cy="7.9" r=".9" fill="currentColor" stroke="none"/></svg><span data-i18n="tlMode"></span><i id="tvMode"></i></button>
+      <button class="tool" data-tool="ev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M18.6 5.4 5.4 18.6M7.4 9.2h3.6M9.2 7.4V11M13 14.8h3.6"/></svg><span data-i18n="tlEv"></span><i id="tvEv"></i></button>
+      <button class="tool" data-tool="wb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 6.3a5.7 5.7 0 0 0 0 11.4z" fill="currentColor" stroke="none"/></svg><span data-i18n="tlWb"></span><i id="tvWb"></i></button>
+      <button class="tool" id="btnRatio" data-i18n-label="ratio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.2" y="3.6" width="13.6" height="16.8" rx="3"/><path d="M8.4 9.4V7.4h2M15.6 14.6v2h-2"/></svg><span data-i18n="tlRatio"></span><i id="tvRatio"></i></button>
+      <button class="tool" id="btnTimer" data-i18n-label="timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.4" r="7.2"/><path d="M10 2.9h4M12 2.9v3.3M18 7.4l1.3-1.3M12 13.4V9.8"/><circle cx="12" cy="13.4" r="1" fill="currentColor" stroke="none"/></svg><span data-i18n="tlTimer"></span><i id="timerBadge"></i></button>
+      <button class="tool" id="btnImport" data-i18n-label="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="7" width="13.6" height="13" rx="2.6"/><path d="M7.4 3.8h10a3 3 0 0 1 3 3v9.6"/><circle cx="8.1" cy="11.4" r="1.3"/><path d="m3.9 18.2 4.1-3.6 3 2.5 2.3-1.9 3.6 3"/></svg><span data-i18n="tlImport"></span><i></i></button>
     </div>
     <input type="file" id="fileImport" accept="image/*" hidden>
     <div class="controls">
       <button id="thumb" data-i18n-label="lastPhoto"></button>
-      <button class="iconbtn plain big" id="btnAdjust" data-i18n-label="adjust"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button class="iconbtn plain big" id="btnAdjust" data-i18n-label="adjust"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h8.2M17.8 7.5H20M4 16.5h2.2M11.8 16.5H20"/><circle cx="15" cy="7.5" r="2.6"/><circle cx="9" cy="16.5" r="2.6"/></svg></button>
       <div class="shutwrap">
         <button id="shutter" data-i18n-label="shoot">
           <svg id="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="47" fill="none" stroke-width="4" stroke-dasharray="295.3" stroke-dashoffset="295.3" id="ringArc"/></svg>
         </button>
         <div class="autolab" id="autolab"></div>
       </div>
-      <button class="iconbtn plain big" id="btnFlip" data-i18n-label="flip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></svg></button>
+      <button class="iconbtn plain big" id="btnFlip" data-i18n-label="flip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19.6 10.2A7.8 7.8 0 0 0 6.3 6.6M4.4 13.8a7.8 7.8 0 0 0 13.3 3.6"/><path d="M6.8 3.4 6 6.9l3.5.8M17.2 20.6l.8-3.5-3.5-.8"/><circle cx="12" cy="12" r="2.4"/></svg></button>
       <button id="btnFilter" data-i18n-label="filtersLabel"><canvas id="filterDot" width="100" height="100"></canvas></button>
     </div>
   </div>
