@@ -14,6 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+
   build:
     runs-on: macos-15
     timeout-minutes: 40
