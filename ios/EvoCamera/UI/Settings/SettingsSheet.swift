@@ -13,7 +13,7 @@ struct SettingsSheet: View {
                 Section {
                     sliderRow(tr("strength"), value: $store.params.strength, range: 0...1, percent: true)
                     ForEach(FilterParams.sliders) { s in
-                        sliderRow(tr(s.name), value: $store.params[keyPath: s.key], range: s.range)
+                        sliderRow(tr(s.name), value: Binding(get: { store.params[keyPath: s.key] }, set: { store.params[keyPath: s.key] = $0 }), range: s.range)
                     }
                     Button(tr("edReset")) { store.selectPreset(store.presetIndex) }
                         .foregroundStyle(p.accent)
