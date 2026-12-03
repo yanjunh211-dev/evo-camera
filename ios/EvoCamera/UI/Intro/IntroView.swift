@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 开场动画：左边丝带 + 右边 "Evo Camera"（Cormorant Garamond，Evo 正文色、Camera 陶土橙），
-/// 一起缓缓浮现，停一会儿后淡出进相机。点一下可以跳过。
+/// 一起缓缓浮现（1.7 秒），停一会儿后淡出进相机，整段约 3.1 秒。点一下可以跳过。
 struct IntroView: View {
     var onFinish: () -> Void
     @EnvironmentObject private var settings: AppSettings
