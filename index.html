@@ -239,8 +239,12 @@
   .tool[aria-expanded="true"] svg, .tool[aria-pressed="true"] svg { color: var(--accent); }
   .controls { display: flex; justify-content: space-between; align-items: center; padding: 2px max(24px, env(safe-area-inset-left, 0px)) 0; }
   #thumb, #btnFilter { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
-  #btnFilter { padding: 0; background: conic-gradient(#c96442, #e0a458, #7fb58f, #6d8fc9, #b07cc6, #c96442); padding: 2px; border: 0; }
-  #btnFilter canvas { width: 100%; height: 100%; border-radius: 50%; display: block; border: 2px solid var(--bg); }
+  #btnFilter { padding: 0; border: 0; background: var(--chip); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); display: grid; place-items: center; position: relative; overflow: visible; }
+  #btnFilter svg { width: 28px; height: 28px; }
+  #btnFilter canvas { display: none; }
+  #btnFilter::after { content: ""; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); opacity: 0; transition: opacity .2s; }
+  #btnFilter.on::after { opacity: 1; }
+  #btnFilter[aria-expanded="true"] { color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
   .shutwrap { display: flex; flex-direction: column; align-items: center; position: relative; }
   #shutter { width: 74px; height: 74px; }
   #shutter::after { width: 58px; height: 58px; }
@@ -336,7 +340,7 @@
         <div class="autolab" id="autolab"></div>
       </div>
       <button class="iconbtn plain big" id="btnFlip" data-i18n-label="flip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19.6 10.2A7.8 7.8 0 0 0 6.3 6.6M4.4 13.8a7.8 7.8 0 0 0 13.3 3.6"/><path d="M6.8 3.4 6 6.9l3.5.8M17.2 20.6l.8-3.5-3.5-.8"/><circle cx="12" cy="12" r="2.4"/></svg></button>
-      <button id="btnFilter" data-i18n-label="filtersLabel"><canvas id="filterDot" width="100" height="100"></canvas></button>
+      <button id="btnFilter" data-i18n-label="filtersLabel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8.6" r="4.9"/><circle cx="8.6" cy="14.4" r="4.9"/><circle cx="15.4" cy="14.4" r="4.9"/></svg><canvas id="filterDot" width="100" height="100"></canvas></button>
     </div>
   </div>
 </div>

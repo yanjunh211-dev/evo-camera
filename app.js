@@ -639,7 +639,7 @@ function cycleMode() {
   toast(t(next === 'auto' ? 'modeAuto' : 'modeOff'));
   if (!$('toolPanel').hidden) openTool('');
 }
-function syncFilterDot() { try { const c = $('filterDot').getContext('2d'), sw = $('filters').children[state.preset].firstChild; c.clearRect(0, 0, 100, 100); c.drawImage(sw, 0, 0, 100, 100); } catch (e) {} }
+function syncFilterDot() { $('btnFilter').classList.toggle('on', state.preset !== 0); try { const c = $('filterDot').getContext('2d'), sw = $('filters').children[state.preset].firstChild; c.clearRect(0, 0, 100, 100); c.drawImage(sw, 0, 0, 100, 100); } catch (e) {} }
 let countdown = null;
 function shoot() {
   if (countdown) { clearInterval(countdown.iv); countdown = null; $('countdown').hidden = true; return; } // 倒计时中再按一次取消
