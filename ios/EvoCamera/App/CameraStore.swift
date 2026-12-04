@@ -65,6 +65,7 @@ final class CameraStore: ObservableObject {
         pipeline = FramePipeline(context: context, preview: preview, detector: detector)
         processor = PhotoProcessor(context: context)
 
+        camera.rotationHost = preview.layer
         let pipeline = self.pipeline
         camera.onVideoFrame = { @Sendable pb, t in pipeline.process(pb, time: t) }
         camera.onAudioSample = { @Sendable sb in pipeline.processAudio(sb) }

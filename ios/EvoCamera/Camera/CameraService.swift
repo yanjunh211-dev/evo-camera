@@ -48,6 +48,17 @@ final class CameraService: NSObject, ObservableObject {
     private var configured = false
     private var photoDelegates: [Int64: PhotoDelegate] = [:]
     private let orientationFixPending = Locked(false)
+    /// 让画面在竖屏界面里摆正要转的角度（只在 sessionQueue 上读写）。
+    /// 大多数镜头是 90°，但 iPhone 17 起的前置（方形传感器）装的方向不同，竖拿是 0°，
+    /// 所以不能写死，要问系统（RotationCoordinator）。
+    private var portraitAngle: CGFloat = 90 { didSet { portraitAngleSnapshot.set(portraitAngle) } }
+    /// 给相机线程读的副本
+    private let portraitAngleSnapshot = Locked<CGFloat>(90)
+    /// 用来问系统"竖屏界面下该转多少度"的隐形预览层和观察（主线程）
+    weak var rotationHost: CALayer?
+    private var rotationLayer: AVCaptureVideoPreviewLayer?
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var rotationObservation: NSKeyValueObservation?
     static let maxUserZoom: CGFloat = 25
 
     // MARK: 启动
@@ -108,6 +119,28 @@ final class CameraService: NSObject, ObservableObject {
         // 方向和防抖要在配置提交之后再设：切换前后镜头时，新的画面连接要提交后才建立好，
         // 提前设会落空，前置画面就会是横的。
         applyConnectionSettings(position: position, mode: mode)
+        if let d = device { DispatchQueue.main.async { self.watchRotation(for: d) } }
+    }
+
+    /// 主线程：为当前镜头建 RotationCoordinator，拿"竖屏界面下画面要转多少度"，变了就重新设置
+    private func watchRotation(for d: AVCaptureDevice) {
+        if rotationLayer == nil {
+            let layer = AVCaptureVideoPreviewLayer(sessionWithNoConnection: session)
+            layer.opacity = 0
+            layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+            rotationHost?.addSublayer(layer)
+            rotationLayer = layer
+        }
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: d, previewLayer: rotationLayer)
+        rotationCoordinator = coordinator
+        rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] c, _ in
+            let angle = c.videoRotationAngleForHorizonLevelPreview
+            self?.sessionQueue.async {
+                guard let self, angle != self.portraitAngle else { return }
+                self.portraitAngle = angle
+                self.applyConnectionSettings(position: self.currentPosition, mode: self.mode)
+            }
+        }
     }
 
     /// 画面统一转成竖屏；前置镜像（和照镜子一样）；录像防抖
@@ -118,7 +151,7 @@ final class CameraService: NSObject, ObservableObject {
                 c.automaticallyAdjustsVideoMirroring = false
                 c.isVideoMirrored = position == .front
             }
-            if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
+            if c.isVideoRotationAngleSupported(portraitAngle) { c.videoRotationAngle = portraitAngle }
         }
         guard let c = videoOutput.connection(with: .video), let d = device else { return }
         // 取景和录像用的是同一路画面，防抖算法会让画面延后。电影级防抖延迟接近 1 秒，
@@ -258,9 +291,15 @@ final class CameraService: NSObject, ObservableObject {
     func focus(at point: CGPoint) {
         sessionQueue.async {
             guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
-            // 竖屏画面坐标 → 传感器坐标（传感器是横的）
-            let x = self.currentPosition == .front ? 1 - point.x : point.x
-            let p = CGPoint(x: point.y, y: 1 - x)
+            // 竖屏画面坐标 → 传感器坐标（按传感器装的方向反转回去）
+            let x = self.currentPosition == .front ? 1 - point.x : point.x, y = point.y
+            let p: CGPoint
+            switch Int(self.portraitAngle) {
+            case 0: p = CGPoint(x: x, y: y)
+            case 180: p = CGPoint(x: 1 - x, y: 1 - y)
+            case 270: p = CGPoint(x: 1 - y, y: x)
+            default: p = CGPoint(x: y, y: 1 - x)
+            }
             if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = p; d.focusMode = .autoFocus }
             if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = p; d.exposureMode = .autoExpose }
             d.isSubjectAreaChangeMonitoringEnabled = true
@@ -305,7 +344,7 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === audioOutput { onAudioSample?(sampleBuffer); return }
         // 保险：万一某次切换后画面连接没转成竖屏（前置曾出现过横的画面），马上补设一次
-        if connection.videoRotationAngle != 90, connection.isVideoRotationAngleSupported(90), !orientationFixPending.get() {
+        if connection.videoRotationAngle != portraitAngleSnapshot.get(), !orientationFixPending.get() {
             orientationFixPending.set(true)
             sessionQueue.async {
                 self.applyConnectionSettings(position: self.currentPosition, mode: self.mode)
