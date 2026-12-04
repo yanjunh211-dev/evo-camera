@@ -15,6 +15,9 @@ final class FramePipeline {
     /// 最近一帧（拍照失败时兜底用）
     private let lastImage = Locked<CIImage?>(nil)
 
+    /// 取景画面调色时的最大宽度（像素）
+    static let previewWidth: CGFloat = 1600
+
     init(context: CIContext, preview: PreviewMetalView, detector: SubjectDetector) {
         self.context = context
         self.preview = preview
@@ -30,10 +33,14 @@ final class FramePipeline {
 
         detector.submit(pb, base: st.baseRect(frameAspect: aspect))
 
+        // 先裁出要显示的区域（AI 放大时用的是原始高清像素，放大更清楚），
+        // 再缩到约 1600 宽做调色：高像素格式（4800 万像素拍照）的取景画面很大，全尺寸调色太费电、会掉帧
         let view = st.viewRect(frameAspect: aspect).ciRect(in: e)
-        var img = FilterEngine.apply(src, st.params, wb: st.wb, grainScale: e.height / 1920)
-            .cropped(to: view)
-            .transformed(by: CGAffineTransform(translationX: -view.minX, y: -view.minY))
+        let s = min(1, Self.previewWidth / view.width)
+        var img = src.cropped(to: view)
+            .transformed(by: CGAffineTransform(translationX: -view.minX, y: -view.minY)
+                .concatenating(CGAffineTransform(scaleX: s, y: s)))
+        img = FilterEngine.apply(img, st.params, wb: st.wb, grainScale: img.extent.height / 1920)
         img = FilterEngine.finish(img, st.params)
         preview.display(img)
         lastImage.set(img)

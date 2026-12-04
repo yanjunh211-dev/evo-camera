@@ -100,14 +100,16 @@ final class CameraService: NSObject, ObservableObject {
         return found.first
     }
 
-    /// 选一个 4:3、宽 1920 左右的取景格式：优先能拍最高像素的，其次能跑 60 帧的（取景更丝滑），再看宽度接近 1920
+    /// 选 4:3 的取景格式：优先能拍最高像素的（4800 万像素往往只在大尺寸格式里才有，所以不限宽度上限），
+    /// 其次能跑 60 帧的（取景更丝滑），再看宽度接近 1920
     private func pickPhotoFormat(_ d: AVCaptureDevice) -> AVCaptureDevice.Format? {
         let candidates = d.formats.filter { f in
             let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let ratio = CGFloat(dim.width) / CGFloat(dim.height)
-            return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440 && dim.width <= 2016
+            let sub = CMFormatDescriptionGetMediaSubType(f.formatDescription)
+            return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440
                 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
-                && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                && (sub == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || sub == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int32 { f.supportedMaxPhotoDimensions.map { $0.width * $0.height }.max() ?? 0 }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
@@ -197,7 +199,8 @@ final class CameraService: NSObject, ObservableObject {
         setSmoothFrameRate(d)
 
         if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
-            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            // 直接用相机原生的 YUV 格式，省掉每帧转 BGRA 的开销（Core Image 和 Vision 都能直接读）
+            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
             videoOutput.alwaysDiscardsLateVideoFrames = true
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
@@ -211,7 +214,10 @@ final class CameraService: NSObject, ObservableObject {
         if let best = dims.max(by: { $0.width * $0.height < $1.width * $1.height }) {
             photoOutput.maxPhotoDimensions = best
         }
-        let tiers = Array(Set(dims.map { PhotoTier.tier(of: $0) })).sorted()
+        // 24MP：系统自带的 24MP 要开"延迟处理"才真的出 24MP，所以我们用 48MP 拍再缩小到 24MP（见 capturePhoto）
+        var tierSet = Set(dims.map { PhotoTier.tier(of: $0) }).subtracting([24])
+        if tierSet.contains(48) { tierSet.insert(24) }
+        let tiers = tierSet.sorted()
 
         // 录像模式才要麦克风（拍照模式不弹麦克风权限）
         if mode == .video {
@@ -289,12 +295,17 @@ final class CameraService: NSObject, ObservableObject {
     }
 
     /// 这次拍照用的尺寸：用户选的档位里最大的；这台手机没有这一档就用不超过它的最高档
-    private func photoDimensions() -> CMVideoDimensions {
+    /// 返回拍摄尺寸和拍完要缩小的比例（24MP = 用 48MP 拍再缩小）
+    private func photoDimensions() -> (dims: CMVideoDimensions, scale: CGFloat) {
         let dims = (device?.activeFormat.supportedMaxPhotoDimensions ?? [])
             .filter { $0.width * $0.height <= photoOutput.maxPhotoDimensions.width * photoOutput.maxPhotoDimensions.height }
+            .filter { PhotoTier.tier(of: $0) != 24 }
         let area = { (d: CMVideoDimensions) in Int(d.width) * Int(d.height) }
+        if wantedTier == 24, let big = dims.first(where: { PhotoTier.tier(of: $0) == 48 }) {
+            return (big, (24.0 / 48.0).squareRoot())
+        }
         let fit = dims.filter { PhotoTier.tier(of: $0) <= wantedTier }.max { area($0) < area($1) }
-        return fit ?? dims.min { area($0) < area($1) } ?? photoOutput.maxPhotoDimensions
+        return (fit ?? dims.min { area($0) < area($1) } ?? photoOutput.maxPhotoDimensions, 1)
     }
 
     // MARK: 变焦
@@ -354,13 +365,18 @@ final class CameraService: NSObject, ObservableObject {
     func capturePhoto(flash: FlashMode, completion: @escaping (Result<CIImage, Error>) -> Void) {
         sessionQueue.async {
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-            settings.maxPhotoDimensions = self.photoDimensions()
+            let (dims, scale) = self.photoDimensions()
+            settings.maxPhotoDimensions = dims
             settings.photoQualityPrioritization = .balanced
             if self.photoOutput.supportedFlashModes.contains(flash.avMode) { settings.flashMode = flash.avMode }
             let id = settings.uniqueID
             let delegate = PhotoDelegate { [weak self] result in
                 self?.sessionQueue.async { self?.photoDelegates[id] = nil }
-                completion(result)
+                if scale < 1, case .success(let img) = result {
+                    completion(.success(img.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])))
+                } else {
+                    completion(result)
+                }
             }
             self.photoDelegates[id] = delegate
             self.photoOutput.capturePhoto(with: settings, delegate: delegate)
