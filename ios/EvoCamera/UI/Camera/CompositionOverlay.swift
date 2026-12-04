@@ -10,7 +10,8 @@ struct CompositionOverlay: View {
     }
 
     var body: some View {
-        TimelineView(.animation) { tl in
+        // 最多 60 帧/秒就够顺滑（ProMotion 屏幕默认会跑 120 帧，白白多一倍开销）
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             Canvas { ctx, size in
                 let crop = composition.crop

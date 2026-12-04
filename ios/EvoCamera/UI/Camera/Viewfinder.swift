@@ -4,7 +4,6 @@ import SwiftUI
 struct Viewfinder: View {
     @ObservedObject var store: CameraStore
     @ObservedObject private var camera: CameraService
-    @ObservedObject private var composition: CompositionController
     @ObservedObject private var motion: MotionManager
     @EnvironmentObject private var settings: AppSettings
     @State private var pinchBase: CGFloat?
@@ -12,7 +11,6 @@ struct Viewfinder: View {
     init(store: CameraStore) {
         self.store = store
         camera = store.camera
-        composition = store.composition
         motion = store.motion
     }
 
@@ -21,7 +19,7 @@ struct Viewfinder: View {
             ZStack {
                 CameraPreview(view: store.preview)
                 if settings.showGrid { GridOverlay() }
-                if composition.enabled { CompositionOverlay(composition: composition) }
+                CompositionLayer(composition: store.composition)
                 if settings.showLevel, let t = motion.tilt, abs(t) < 30, motion.uiRotation == 0 { LevelIndicator(tilt: t) }
                 Color.black.opacity(store.shutterBlink ? 0.85 : 0).allowsHitTesting(false)
                     .animation(.easeOut(duration: 0.12), value: store.shutterBlink)
@@ -82,13 +80,29 @@ struct Viewfinder: View {
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(Color.black.opacity(0.45), in: Capsule())
             }
-            if composition.enabled {
-                HintPill(hint: composition.hint)
-                PlanBar(composition: composition)
-            }
+            CompositionHUD(composition: store.composition)
         }
         .padding(.top, 12)
         .rotatesWithDevice(motion)
+    }
+}
+
+/// AI 构图动效层。单独观察 composition，构图状态变化时只重画这一层，不连累整个取景区。
+private struct CompositionLayer: View {
+    @ObservedObject var composition: CompositionController
+    var body: some View {
+        if composition.enabled { CompositionOverlay(composition: composition) }
+    }
+}
+
+/// AI 构图的提示条和按钮（同上，单独观察）
+private struct CompositionHUD: View {
+    @ObservedObject var composition: CompositionController
+    var body: some View {
+        if composition.enabled {
+            HintPill(hint: composition.hint)
+            PlanBar(composition: composition)
+        }
     }
 }
 

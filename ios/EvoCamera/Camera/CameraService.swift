@@ -47,6 +47,7 @@ final class CameraService: NSObject, ObservableObject {
     private var currentPosition: AVCaptureDevice.Position = .back
     private var configured = false
     private var photoDelegates: [Int64: PhotoDelegate] = [:]
+    private let orientationFixPending = Locked(false)
     static let maxUserZoom: CGFloat = 25
 
     // MARK: 启动
@@ -103,6 +104,33 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 在 sessionQueue 上调用
     private func configure(position: AVCaptureDevice.Position, mode: CaptureMode) {
+        configureSession(position: position, mode: mode)
+        // 方向和防抖要在配置提交之后再设：切换前后镜头时，新的画面连接要提交后才建立好，
+        // 提前设会落空，前置画面就会是横的。
+        applyConnectionSettings(position: position, mode: mode)
+    }
+
+    /// 画面统一转成竖屏；前置镜像（和照镜子一样）；录像防抖
+    private func applyConnectionSettings(position: AVCaptureDevice.Position, mode: CaptureMode) {
+        for output in [videoOutput as AVCaptureOutput, photoOutput] {
+            guard let c = output.connection(with: .video) else { continue }
+            if c.isVideoMirroringSupported {
+                c.automaticallyAdjustsVideoMirroring = false
+                c.isVideoMirrored = position == .front
+            }
+            if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
+        }
+        guard let c = videoOutput.connection(with: .video), let d = device else { return }
+        // 取景和录像用的是同一路画面，防抖算法会让画面延后。电影级防抖延迟接近 1 秒，
+        // 所以录像只用"低延迟防抖"（不增加延迟，画面稍微裁一点）；不支持就不防抖。
+        var stab: AVCaptureVideoStabilizationMode = .off
+        if mode == .video, #available(iOS 26.0, *), d.activeFormat.isVideoStabilizationModeSupported(.lowLatency) {
+            stab = .lowLatency
+        }
+        if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = stab }
+    }
+
+    private func configureSession(position: AVCaptureDevice.Position, mode: CaptureMode) {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
@@ -158,20 +186,6 @@ final class CameraService: NSObject, ObservableObject {
         } else {
             if let ai = audioInput { session.removeInput(ai); audioInput = nil }
             if session.outputs.contains(audioOutput) { session.removeOutput(audioOutput) }
-        }
-
-        // 画面统一转成竖屏；前置镜像（和照镜子一样）
-        for output in [videoOutput as AVCaptureOutput, photoOutput] {
-            if let c = output.connection(with: .video) {
-                if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
-                if c.isVideoMirroringSupported {
-                    c.automaticallyAdjustsVideoMirroring = false
-                    c.isVideoMirrored = position == .front
-                }
-            }
-        }
-        if let c = videoOutput.connection(with: .video), c.isVideoStabilizationSupported {
-            c.preferredVideoStabilizationMode = mode == .video ? .cinematicExtended : .off
         }
 
         // 变焦：超广角设备上硬件 zoom 1.0 = 0.5×
@@ -290,6 +304,14 @@ final class CameraService: NSObject, ObservableObject {
 extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === audioOutput { onAudioSample?(sampleBuffer); return }
+        // 保险：万一某次切换后画面连接没转成竖屏（前置曾出现过横的画面），马上补设一次
+        if connection.videoRotationAngle != 90, connection.isVideoRotationAngleSupported(90), !orientationFixPending.get() {
+            orientationFixPending.set(true)
+            sessionQueue.async {
+                self.applyConnectionSettings(position: self.currentPosition, mode: self.mode)
+                self.orientationFixPending.set(false)
+            }
+        }
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         onVideoFrame?(pb, CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
     }

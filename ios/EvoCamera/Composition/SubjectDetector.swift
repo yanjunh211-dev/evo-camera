@@ -5,11 +5,12 @@ import Vision
 
 /// 在手机上本地跑 AI 识别（Apple Vision 框架，不联网）：
 /// 人脸、人体、猫狗、显著物体、场景分类，外加点选主体后的跟踪。
-/// 相机每来一帧都会调用 submit，这里自己限速（约 10 次/秒），忙的时候直接丢帧。
+/// 相机每来一帧都会调用 submit，这里自己限速（约 7 次/秒），忙的时候直接丢帧。
+/// 识别在低优先级线程跑，让取景画面优先，避免卡顿。
 final class SubjectDetector {
     var onResult: ((DetectionResult) -> Void)?
 
-    private let queue = DispatchQueue(label: "evo.ai.detect", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "evo.ai.detect", qos: .utility)
     private let lock = NSLock()
     private var busy = false
     private var lastSubmit: CFTimeInterval = 0
@@ -24,6 +25,14 @@ final class SubjectDetector {
     private var sequence = VNSequenceRequestHandler()
     private let ciContext: CIContext
     private let sampleW = 48, sampleH = 64
+    // 识别请求建一次反复用（每次新建会重复准备模型，浪费时间）
+    private let faceReq = VNDetectFaceRectanglesRequest()
+    private let humanReq: VNDetectHumanRectanglesRequest = {
+        let r = VNDetectHumanRectanglesRequest(); r.upperBodyOnly = false; return r
+    }()
+    private let animalReq = VNRecognizeAnimalsRequest()
+    private let salReq = VNGenerateObjectnessBasedSaliencyImageRequest()
+    private let classifyReq = VNClassifyImageRequest()
 
     init(context: CIContext) { ciContext = context }
 
@@ -45,7 +54,7 @@ final class SubjectDetector {
     func submit(_ pixelBuffer: CVPixelBuffer, base: CGRect) {
         let now = CACurrentMediaTime()
         lock.lock()
-        guard _enabled, !busy, now - lastSubmit > 0.1 else { lock.unlock(); return }
+        guard _enabled, !busy, now - lastSubmit > 0.14 else { lock.unlock(); return }
         busy = true; lastSubmit = now
         let track = pendingTrack; pendingTrack = nil
         let cancel = cancelTrack; cancelTrack = false
@@ -64,14 +73,8 @@ final class SubjectDetector {
     private func run(_ pb: CVPixelBuffer, base: CGRect, startTrack: CGRect?, cancelTrack: Bool) -> DetectionResult {
         let now = CACurrentMediaTime()
         let handler = VNImageRequestHandler(cvPixelBuffer: pb, orientation: .up, options: [:])
-        let faceReq = VNDetectFaceRectanglesRequest()
-        let humanReq = VNDetectHumanRectanglesRequest()
-        humanReq.upperBodyOnly = false
-        let animalReq = VNRecognizeAnimalsRequest()
-        let salReq = VNGenerateObjectnessBasedSaliencyImageRequest()
-        let classifyReq = VNClassifyImageRequest()
         var requests: [VNRequest] = [faceReq, humanReq, animalReq, salReq]
-        let doClassify = now - lastClassify > 1.0
+        let doClassify = now - lastClassify > 1.5
         if doClassify { requests.append(classifyReq) }
         try? handler.perform(requests)
 

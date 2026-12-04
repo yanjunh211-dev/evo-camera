@@ -13,22 +13,37 @@ final class CompositionController: ObservableObject {
     }
 
     // MARK: 给界面用的状态
+    // 只有 enabled 用 @Published。其余状态每秒变几十次（识别 + 30 帧动画），如果每次都通知界面，
+    // 整个取景区都会跟着重画，导致卡顿掉帧。所以：
+    // - 推荐框 / 放大框 / 主体框这些动画状态不发通知，构图动效层自己按帧读取；
+    // - 按钮和提示用到的状态，在每次处理完后比较一次，真的变了才通知界面（publishIfChanged）。
     @Published private(set) var enabled = false
-    @Published private(set) var phase: Phase = .analyze
-    @Published private(set) var subject: Subject?
-    @Published private(set) var scene: SceneInfo?
-    @Published private(set) var score: Int?
-    @Published private(set) var scoreParts: [ScorePart] = []
+    private(set) var phase: Phase = .analyze
+    private(set) var subject: Subject?
+    private(set) var scene: SceneInfo?
+    private(set) var score: Int?
     /// 推荐取景框（基础取景坐标，已平滑）
-    @Published private(set) var shownFrame: FrameBox?
+    private(set) var shownFrame: FrameBox?
     /// 当前 AI 数码放大的取景框（基础取景坐标）
-    @Published private(set) var crop: FrameBox = .identity
-    @Published private(set) var hint: Hint?
-    @Published private(set) var horizon: Horizon?
-    @Published private(set) var variantDesc = ""
-    @Published private(set) var variantCount = 0
-    @Published private(set) var variantIndex = 0
-    @Published private(set) var canGoCloser = false
+    private(set) var crop: FrameBox = .identity
+    private(set) var hint: Hint?
+    private(set) var variantDesc = ""
+    private(set) var variantCount = 0
+    private(set) var variantIndex = 0
+    private(set) var canGoCloser = false
+
+    /// 按钮和提示条用到的状态，用来判断要不要通知界面
+    private struct UISnapshot: Equatable {
+        var phase: Phase, scene: SceneKey?, score: Int?, hint: Hint?
+        var variantDesc: String, variantCount: Int, variantIndex: Int, canGoCloser: Bool
+    }
+    private var lastSnapshot: UISnapshot?
+
+    private func publishIfChanged() {
+        let snap = UISnapshot(phase: phase, scene: scene?.key, score: score, hint: hint, variantDesc: variantDesc,
+                              variantCount: variantCount, variantIndex: variantIndex, canGoCloser: canGoCloser)
+        if snap != lastSnapshot { lastSnapshot = snap; objectWillChange.send() }
+    }
 
     // MARK: 外部设置
     var autoZoom = true
@@ -91,12 +106,13 @@ final class CompositionController: ObservableObject {
             crop = .identity; cropGoal = .identity
             onCropChange?(crop)
         }
+        publishIfChanged()
     }
 
     private func reset() {
         lock = .none; onStopTracking?()
-        subject = nil; plan = nil; goal = nil; shownFrame = nil; scene = nil; score = nil; scoreParts = []
-        hint = nil; horizon = nil; smoothedScore = nil; pending = nil; stableN = 0
+        subject = nil; plan = nil; goal = nil; shownFrame = nil; scene = nil; score = nil
+        hint = nil; smoothedScore = nil; pending = nil; stableN = 0
         variantCount = 0; variantIndex = 0; variantDesc = ""; canGoCloser = false
         cropGoal = .identity
         setPhase(.analyze)
@@ -114,13 +130,13 @@ final class CompositionController: ObservableObject {
         candidates = r.candidates
         labels = r.labels
         if let f = r.features { features = f }
-        horizon = features?.horizon
         if case .tracking = lock {
             if let t = r.tracked { lock = .tracking(t) } else if r.trackingLost { lock = .none }
         }
         subject = chooseSubject()
         updateScene()
         updatePlan()
+        publishIfChanged()
     }
 
     private func weight(_ c: Subject) -> CGFloat {
@@ -253,7 +269,6 @@ final class CompositionController: ObservableObject {
         let sc = CompositionPlanner.score(frame: crop, subject: sub, variant: v, points: pts, context: ctx)
         smoothedScore = smoothedScore.map { $0 + (CGFloat(sc.total) - $0) * 0.35 } ?? CGFloat(sc.total)
         score = smoothedScore.map { Int($0.rounded()) }
-        scoreParts = sc.parts
         updateHint(now: now)
     }
 
@@ -344,11 +359,13 @@ final class CompositionController: ObservableObject {
         plan = nil; goal = nil
         setPhase(.analyze, at: CACurrentMediaTime() - 1.0)
         Haptics.tap()
+        publishIfChanged()
     }
 
     private func unlock() {
         lock = .none; onStopTracking?(); subject = nil; plan = nil; goal = nil
         Haptics.tap()
+        publishIfChanged()
     }
 
     /// 换一个构图
@@ -359,6 +376,7 @@ final class CompositionController: ObservableObject {
         plan = p; goal = nil
         setPhase(.frame, at: CACurrentMediaTime() - 0.4)
         Haptics.tap()
+        publishIfChanged()
     }
 
     /// 继续拉近：同样的构图思路，主体再大一档
@@ -371,12 +389,14 @@ final class CompositionController: ObservableObject {
         plan = p; goal = nil
         setPhase(.frame, at: CACurrentMediaTime() - 0.6)
         Haptics.tap()
+        publishIfChanged()
     }
 
     /// 退出构图：恢复原始画面
     func resetFraming() {
         cropGoal = .identity
         if var p = plan { p.framed = false; plan = p }
+        publishIfChanged()
     }
 
     /// 点选主体：从点的位置往外找颜色相近的连通区域，估计这个东西有多大
