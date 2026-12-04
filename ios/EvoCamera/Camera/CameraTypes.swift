@@ -16,6 +16,8 @@ enum FlashMode: Int, CaseIterable {
 enum PhotoTier {
     static let all = [12, 24, 48]
     static let highest = 48
+    /// 默认档位（用户 2026-12-04 选的 24MP：细节够、文件不太大）
+    static let defaultTier = 24
 
     /// 某个拍照尺寸属于哪一档
     static func tier(of d: CMVideoDimensions) -> Int {
