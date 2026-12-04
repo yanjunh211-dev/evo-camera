@@ -15,9 +15,11 @@ final class AppSettings: ObservableObject {
     @Published var showLevel: Bool { didSet { defaults.set(showLevel, forKey: Keys.level) } }
     /// AI 自动取景：构图完成后自动放大、移到推荐位置
     @Published var aiAutoZoom: Bool { didSet { defaults.set(aiAutoZoom, forKey: Keys.autoZoom) } }
+    /// 照片像素档位（百万像素：12 / 24 / 48）。默认 48 = 这台手机能拍的最高档，不支持就自动降一档
+    @Published var photoMP: Int { didSet { defaults.set(photoMP, forKey: Keys.photoMP) } }
 
     private enum Keys {
-        static let theme = "evo.theme", language = "evo.lang", grid = "evo.grid", level = "evo.level", autoZoom = "evo.autoZoom"
+        static let theme = "evo.theme", language = "evo.lang", grid = "evo.grid", level = "evo.level", autoZoom = "evo.autoZoom", photoMP = "evo.photoMP"
     }
 
     init() {
@@ -27,6 +29,7 @@ final class AppSettings: ObservableObject {
         showGrid = defaults.object(forKey: Keys.grid) as? Bool ?? true
         showLevel = defaults.object(forKey: Keys.level) as? Bool ?? true
         aiAutoZoom = defaults.object(forKey: Keys.autoZoom) as? Bool ?? true
+        photoMP = defaults.object(forKey: Keys.photoMP) as? Int ?? PhotoTier.highest
     }
 
     var tr: Tr { Tr(language) }

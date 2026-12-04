@@ -59,7 +59,7 @@ final class CameraStore: ObservableObject {
 
     init() {
         let device = MTLCreateSystemDefaultDevice()!
-        context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false, .name: "evo"])
+        context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false, .highQualityDownsample: true, .name: "evo"])
         preview = PreviewMetalView(device: device, context: context)
         let detector = SubjectDetector(context: context)
         pipeline = FramePipeline(context: context, preview: preview, detector: detector)
@@ -84,6 +84,7 @@ final class CameraStore: ObservableObject {
         self.settings = settings
         composition.autoZoom = settings.aiAutoZoom
         settings.$aiAutoZoom.sink { [weak self] v in self?.composition.autoZoom = v }.store(in: &bag)
+        settings.$photoMP.sink { [weak self] v in self?.camera.setPhotoTier(v) }.store(in: &bag)
         camera.start(mode: captureMode)
         motion.start()
     }

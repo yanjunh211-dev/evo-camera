@@ -12,6 +12,18 @@ enum FlashMode: Int, CaseIterable {
     var next: FlashMode { FlashMode(rawValue: (rawValue + 1) % FlashMode.allCases.count) ?? .off }
 }
 
+/// 照片像素档位：把相机支持的拍照尺寸归到 12 / 24 / 48 百万像素三档
+enum PhotoTier {
+    static let all = [12, 24, 48]
+    static let highest = 48
+
+    /// 某个拍照尺寸属于哪一档
+    static func tier(of d: CMVideoDimensions) -> Int {
+        let mp = Double(d.width) * Double(d.height) / 1_000_000
+        return mp < 16 ? 12 : mp < 36 ? 24 : 48
+    }
+}
+
 /// 画幅比例（宽 / 高，竖拿）
 enum FrameRatio: String, CaseIterable {
     case r3x4 = "3:4", r1x1 = "1:1", r9x16 = "9:16"

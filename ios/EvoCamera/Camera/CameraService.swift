@@ -27,6 +27,8 @@ final class CameraService: NSObject, ObservableObject {
     @Published private(set) var hasFlash = false
     @Published private(set) var authorized: Bool?
     @Published private(set) var info = ""
+    /// 这个镜头支持的像素档位（比如 [12, 24, 48]；前置可能只有 [12]）
+    @Published private(set) var photoTiers: [Int] = [12]
 
     let session = AVCaptureSession()
     /// 相机画面回调（在 videoQueue 上）
@@ -60,6 +62,8 @@ final class CameraService: NSObject, ObservableObject {
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     static let maxUserZoom: CGFloat = 25
+    /// 用户选的像素档位（sessionQueue 上读写）
+    private var wantedTier = PhotoTier.highest
 
     // MARK: 启动
 
@@ -96,7 +100,7 @@ final class CameraService: NSObject, ObservableObject {
         return found.first
     }
 
-    /// 选一个 4:3、宽 1920 左右、能 30 帧的取景格式（画面清楚又不卡），同时支持 1200 万像素拍照
+    /// 选一个 4:3、宽 1920 左右的取景格式：优先能拍最高像素的，其次能跑 60 帧的（取景更丝滑），再看宽度接近 1920
     private func pickPhotoFormat(_ d: AVCaptureDevice) -> AVCaptureDevice.Format? {
         let candidates = d.formats.filter { f in
             let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
@@ -106,10 +110,12 @@ final class CameraService: NSObject, ObservableObject {
                 && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int32 { f.supportedMaxPhotoDimensions.map { $0.width * $0.height }.max() ?? 0 }
+        func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         return candidates.max { a, b in
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
-            if da.width != db.width { return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920) }
-            return maxPhoto(a) < maxPhoto(b)
+            if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
+            if supports60(a) != supports60(b) { return !supports60(a) }
+            return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920)
         }
     }
 
@@ -183,13 +189,12 @@ final class CameraService: NSObject, ObservableObject {
         if mode == .photo, let fmt = pickPhotoFormat(d) {
             if (try? d.lockForConfiguration()) != nil {
                 d.activeFormat = fmt
-                d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
-                d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
                 d.unlockForConfiguration()
             }
         } else if mode == .photo {
             session.sessionPreset = .photo
         }
+        setSmoothFrameRate(d)
 
         if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
             videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
@@ -201,11 +206,12 @@ final class CameraService: NSObject, ObservableObject {
             session.addOutput(photoOutput)
         }
         photoOutput.maxPhotoQualityPrioritization = .quality
-        // 拍照分辨率：选 1200 万像素左右（和网页版"高清拍照"一致；4800 万太大太慢）
+        // 拍照分辨率上限设成这个镜头的最高像素，每次拍照再按用户选的档位取（见 photoDimensions）
         let dims = d.activeFormat.supportedMaxPhotoDimensions
-        if let best = dims.filter({ $0.width <= 4100 }).max(by: { $0.width * $0.height < $1.width * $1.height }) ?? dims.first {
+        if let best = dims.max(by: { $0.width * $0.height < $1.width * $1.height }) {
             photoOutput.maxPhotoDimensions = best
         }
+        let tiers = Array(Set(dims.map { PhotoTier.tier(of: $0) })).sorted()
 
         // 录像模式才要麦克风（拍照模式不弹麦克风权限）
         if mode == .video {
@@ -245,6 +251,7 @@ final class CameraService: NSObject, ObservableObject {
             self.hasFlash = flash
             self.zoom = 1
             self.info = desc
+            self.photoTiers = tiers.isEmpty ? [12] : tiers
         }
     }
 
@@ -264,6 +271,30 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             self.configure(position: self.currentPosition == .back ? .front : .back, mode: self.mode)
         }
+    }
+
+    /// 取景帧率：能 60 帧就 60 帧（更丝滑），光线暗时允许降到 30 帧，保证曝光够
+    private func setSmoothFrameRate(_ d: AVCaptureDevice) {
+        let maxRate = d.activeFormat.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
+        let fast = maxRate >= 60 ? 60 : 30
+        guard (try? d.lockForConfiguration()) != nil else { return }
+        d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: CMTimeScale(fast))
+        d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
+        d.unlockForConfiguration()
+    }
+
+    /// 设置像素档位（12 / 24 / 48）
+    func setPhotoTier(_ mp: Int) {
+        sessionQueue.async { self.wantedTier = mp }
+    }
+
+    /// 这次拍照用的尺寸：用户选的档位里最大的；这台手机没有这一档就用不超过它的最高档
+    private func photoDimensions() -> CMVideoDimensions {
+        let dims = (device?.activeFormat.supportedMaxPhotoDimensions ?? [])
+            .filter { $0.width * $0.height <= photoOutput.maxPhotoDimensions.width * photoOutput.maxPhotoDimensions.height }
+        let area = { (d: CMVideoDimensions) in Int(d.width) * Int(d.height) }
+        let fit = dims.filter { PhotoTier.tier(of: $0) <= wantedTier }.max { area($0) < area($1) }
+        return fit ?? dims.min { area($0) < area($1) } ?? photoOutput.maxPhotoDimensions
     }
 
     // MARK: 变焦
@@ -323,7 +354,7 @@ final class CameraService: NSObject, ObservableObject {
     func capturePhoto(flash: FlashMode, completion: @escaping (Result<CIImage, Error>) -> Void) {
         sessionQueue.async {
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-            settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
+            settings.maxPhotoDimensions = self.photoDimensions()
             settings.photoQualityPrioritization = .balanced
             if self.photoOutput.supportedFlashModes.contains(flash.avMode) { settings.flashMode = flash.avMode }
             let id = settings.uniqueID

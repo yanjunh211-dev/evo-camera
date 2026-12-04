@@ -12,7 +12,7 @@ final class PreviewMetalView: UIView {
     let context: CIContext
     private let queue: MTLCommandQueue
     private let drawableSize = Locked(CGSize.zero)
-    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
 
     init(device: MTLDevice, context: CIContext) {
         self.device = device
@@ -22,6 +22,8 @@ final class PreviewMetalView: UIView {
         metalLayer.device = device
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.framebufferOnly = false
+        // 用 P3 广色域显示，和照片颜色一致，更鲜明
+        metalLayer.colorspace = colorSpace
         metalLayer.contentsGravity = .resizeAspectFill
         backgroundColor = .black
         isOpaque = true

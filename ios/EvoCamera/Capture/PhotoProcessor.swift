@@ -2,7 +2,7 @@ import CoreImage
 import ImageIO
 import UIKit
 
-/// 把高清原图按取景时的设置处理成成片：调色 → 裁剪（画幅 + AI 放大）→ 暗角 → 按手机方向转正 → JPEG。
+/// 把高清原图按取景时的设置处理成成片：调色 → 裁剪（画幅 + AI 放大）→ 暗角 → 按手机方向转正 → HEIF。
 struct PhotoProcessor {
     let context: CIContext
 
@@ -37,7 +37,9 @@ struct PhotoProcessor {
         let opts: [CIImageRepresentationOption: Any] = [
             CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92,
         ]
-        guard let data = context.jpegRepresentation(of: img, colorSpace: space, options: opts) else { return nil }
+        // HEIF：同样画质文件大约是 JPEG 的一半（4800 万像素照片用 JPEG 太大）
+        guard let data = context.heifRepresentation(of: img, format: .RGBA8, colorSpace: space, options: opts)
+                ?? context.jpegRepresentation(of: img, colorSpace: space, options: opts) else { return nil }
         // 相册里预览用的小图
         let s = min(1, 1600 / max(img.extent.width, img.extent.height))
         let small = img.transformed(by: CGAffineTransform(scaleX: s, y: s))

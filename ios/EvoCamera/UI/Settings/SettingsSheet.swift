@@ -19,6 +19,8 @@ struct SettingsSheet: View {
                         .foregroundStyle(p.accent)
                 } header: { Text(tr("adjust")) }
 
+                PhotoTierSection(camera: store.camera)
+
                 Section {
                     Toggle(tr("optGrid"), isOn: $settings.showGrid)
                     Toggle(tr("optLevel"), isOn: $settings.showLevel)
@@ -76,5 +78,23 @@ struct SettingsSheet: View {
             }
             Slider(value: value, in: range)
         }
+    }
+}
+
+/// 照片像素：12 / 24 / 48 百万像素，只显示这个镜头支持的档位
+private struct PhotoTierSection: View {
+    @ObservedObject var camera: CameraService
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        let tr = settings.tr, tiers = camera.photoTiers
+        // 选的档位这台手机没有时，显示实际会用的那一档
+        let effective = tiers.filter { $0 <= settings.photoMP }.max() ?? tiers.first ?? 12
+        Section {
+            Picker(tr("photoRes"), selection: Binding(get: { effective }, set: { settings.photoMP = $0 })) {
+                ForEach(tiers, id: \.self) { Text("\($0)MP").tag($0) }
+            }
+            .pickerStyle(.segmented)
+        } header: { Text(tr("photoRes")) } footer: { Text(tr("photoResSub")) }
     }
 }
