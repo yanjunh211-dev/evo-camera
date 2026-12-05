@@ -65,6 +65,22 @@ final class CameraService: NSObject, ObservableObject {
     /// 正在双指变焦 / 最近一次要的倍数（sessionQueue）
     private var pinching = false
     private var userZoom: CGFloat = 1
+    /// 换镜头时让新镜头画面直接接上（沿用曝光白平衡、不显示启动黑帧）
+    private let handoff = LensHandoff()
+    /// 上次换镜头时摄像头重新配置用了多久（ms，设置里显示）
+    private var lastSwitchConfigMs = 0
+
+    override init() {
+        super.init()
+        handoff.onSettled = { [weak self] d, ms in
+            self?.sessionQueue.async {
+                guard let self else { return }
+                LensHandoff.resumeAuto(d)
+                let desc = self.describe(d) + " · switch \(ms)ms (config \(self.lastSwitchConfigMs)ms)"
+                DispatchQueue.main.async { self.info = desc }
+            }
+        }
+    }
 
     // MARK: 启动
 
@@ -131,9 +147,9 @@ final class CameraService: NSObject, ObservableObject {
     /// 在 sessionQueue 上调用
     private func configure(position: AVCaptureDevice.Position, mode: CaptureMode) {
         configureSession(position: position, mode: mode)
-        // 方向和防抖要在配置提交之后再设：切换前后镜头时，新的画面连接要提交后才建立好，
-        // 提前设会落空，前置画面就会是横的。
-        applyConnectionSettings(position: position, mode: mode)
+        // 方向等在配置里已经设过；万一新连接要提交后才生效（前置曾出现过横的画面），这里再补一次。
+        // 已经对了就什么都不改，不会多一次重新配置。
+        applyConnectionSettings()
         if let d = device { DispatchQueue.main.async { self.watchRotation(for: d) } }
     }
 
@@ -153,23 +169,26 @@ final class CameraService: NSObject, ObservableObject {
             self?.sessionQueue.async {
                 guard let self, angle != self.portraitAngle else { return }
                 self.portraitAngle = angle
-                self.applyConnectionSettings(position: self.currentPosition, mode: self.mode)
+                self.applyConnectionSettings()
             }
         }
     }
 
-    /// 画面统一转成竖屏；前置镜像（和照镜子一样）；录像防抖
-    private func applyConnectionSettings(position: AVCaptureDevice.Position, mode: CaptureMode) {
+    /// 画面统一转成竖屏；前置镜像（和照镜子一样）；不开防抖。
+    /// 每一项都先比较再改：改这些会让摄像头重新配置（画面停一下），值没变就不能碰。
+    private func applyConnectionSettings() {
+        let angle = portraitAngle, mirrored = currentPosition == .front
         for output in [videoOutput as AVCaptureOutput, photoOutput] {
             guard let c = output.connection(with: .video) else { continue }
             if c.isVideoMirroringSupported {
-                c.automaticallyAdjustsVideoMirroring = false
-                c.isVideoMirrored = position == .front
+                if c.automaticallyAdjustsVideoMirroring { c.automaticallyAdjustsVideoMirroring = false }
+                if c.isVideoMirrored != mirrored { c.isVideoMirrored = mirrored }
             }
-            if c.isVideoRotationAngleSupported(portraitAngle) { c.videoRotationAngle = portraitAngle }
+            if c.videoRotationAngle != angle, c.isVideoRotationAngleSupported(angle) { c.videoRotationAngle = angle }
         }
-        // 不开防抖：防抖会让取景延后，而且拍照 / 录像切换时改防抖会让摄像头重新配置（卡一下）
-        if let c = videoOutput.connection(with: .video), c.isVideoStabilizationSupported {
+        // 不开防抖：防抖会让取景延后
+        if let c = videoOutput.connection(with: .video), c.isVideoStabilizationSupported,
+           c.preferredVideoStabilizationMode != .off {
             c.preferredVideoStabilizationMode = .off
         }
     }
@@ -179,7 +198,7 @@ final class CameraService: NSObject, ObservableObject {
         defer { session.commitConfiguration() }
 
         // 后置用单个物理镜头（每颗都能拍 4800 万像素；系统的多摄虚拟镜头最高只给 2400 万），
-        // 换镜头时只换镜头本身（见 switchLens），所以不卡。前置照旧。
+        // 换镜头时只换镜头本身（见 switchLens）。前置照旧。
         let lens = position == .back ? backLenses().first { $0.base == 1 } : nil
         guard let d = lens?.device ?? pickDevice(position) else { return }
         if let old = videoInput { session.removeInput(old); videoInput = nil }
@@ -188,21 +207,14 @@ final class CameraService: NSObject, ObservableObject {
         // 拍照和录像共用同一个 4:3 画面格式：录像时由画面流水线裁成 9:16。
         // 这样切换拍照 / 录像不用重新配置摄像头，不会卡。
         session.sessionPreset = .inputPriority
+        // 色域自己定（每颗镜头准备时设成 P3），换镜头时系统就不会再去改镜头的色域
+        session.automaticallyConfiguresCaptureDeviceForWideColor = false
         session.addInput(input)
         videoInput = input
         device = d
+        currentPosition = position
 
-        if lens == nil {
-            if let fmt = pickPhotoFormat(d) {
-                if (try? d.lockForConfiguration()) != nil {
-                    d.activeFormat = fmt
-                    d.unlockForConfiguration()
-                }
-            } else {
-                session.sessionPreset = .photo
-            }
-            setSmoothFrameRate(d)
-        }
+        if lens == nil, !prepare(d) { session.sessionPreset = .photo }
 
         if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
             // 直接用相机原生的 YUV 格式，省掉每帧转 BGRA 的开销（Core Image 和 Vision 都能直接读）
@@ -216,10 +228,9 @@ final class CameraService: NSObject, ObservableObject {
         }
         photoOutput.maxPhotoQualityPrioritization = .quality
         // 拍照分辨率：系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）
-        let dims = d.activeFormat.supportedMaxPhotoDimensions
-        if let best = dims.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
-            photoOutput.maxPhotoDimensions = best
-        }
+        updateMaxPhotoDimensions(for: d)
+        // 方向、镜像跟这次配置一起提交，不再单独重新配置一次
+        applyConnectionSettings()
 
         // 变焦档位（和苹果相机一样）：.5 / 1 / 2 / 长焦 / 长焦×2（长焦是 4800 万像素时）
         zoomScale = 1
@@ -235,7 +246,6 @@ final class CameraService: NSObject, ObservableObject {
         }
         let flash = d.hasFlash
         self.mode = mode
-        self.currentPosition = position
         configured = true
         applyZoom(1, ramp: false)
         let desc = describe(d)
@@ -299,14 +309,25 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
 
-    /// 取景帧率：能 60 帧就 60 帧（更丝滑），光线暗时允许降到 30 帧，保证曝光够
-    private func setSmoothFrameRate(_ d: AVCaptureDevice) {
-        let maxRate = d.activeFormat.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
-        let fast = maxRate >= 60 ? 60 : 30
-        guard (try? d.lockForConfiguration()) != nil else { return }
-        d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: CMTimeScale(fast))
+    /// 给镜头设好取景格式（4:3、最高拍照像素）、P3 广色域和帧率：
+    /// 能 60 帧就 60 帧（更丝滑），光线暗时允许降到 30 帧，保证曝光够
+    private func prepare(_ d: AVCaptureDevice) -> Bool {
+        guard let fmt = pickPhotoFormat(d), (try? d.lockForConfiguration()) != nil else { return false }
+        d.activeFormat = fmt
+        if fmt.supportedColorSpaces.contains(.P3_D65) { d.activeColorSpace = .P3_D65 }
+        let maxRate = fmt.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
+        d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: maxRate >= 60 ? 60 : 30)
         d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
         d.unlockForConfiguration()
+        return true
+    }
+
+    /// 拍照分辨率：这颗镜头系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）。没变就不改
+    private func updateMaxPhotoDimensions(for d: AVCaptureDevice) {
+        guard let best = d.activeFormat.supportedMaxPhotoDimensions
+            .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) else { return }
+        let cur = photoOutput.maxPhotoDimensions
+        if best.width != cur.width || best.height != cur.height { photoOutput.maxPhotoDimensions = best }
     }
 
     /// 设置底部显示的当前镜头和最高像素
@@ -347,11 +368,7 @@ final class CameraService: NSObject, ObservableObject {
                              (.builtInWideAngleCamera, 1), (.builtInTelephotoCamera, teleX)] {
             guard base > 0, let d = AVCaptureDevice.default(type, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: d) else { continue }
-            if let fmt = pickPhotoFormat(d), (try? d.lockForConfiguration()) != nil {
-                d.activeFormat = fmt
-                d.unlockForConfiguration()
-            }
-            setSmoothFrameRate(d)
+            _ = prepare(d)
             let is48 = d.activeFormat.supportedMaxPhotoDimensions.contains { Int($0.width) * Int($0.height) > 36_000_000 }
             out.append(Lens(device: d, base: base, input: input, is48: is48))
         }
@@ -368,8 +385,9 @@ final class CameraService: NSObject, ObservableObject {
         return l.first { $0.base == 1 }
     }
 
-    /// 换镜头：只把输入换成另一颗（格式、帧率早就设好了），输出、方向、录音都不动。
-    /// 换的这一瞬间画面停在上一帧，新镜头的第一帧马上接上。
+    /// 换镜头：只把输入换成另一颗（格式、帧率、色域早就设好了），输出、录音都不动，
+    /// 新画面连接的方向跟换镜头放在同一次配置里提交，摄像头只重新配置一次。
+    /// 新镜头沿用旧镜头的曝光和白平衡，出第一帧正常画面前屏幕停在旧镜头最后一帧（见 LensHandoff）。
     private func switchLens(to lens: Lens, zoom z: CGFloat) {
         guard let old = videoInput, old !== lens.input else { return }
         let d = lens.device
@@ -378,23 +396,28 @@ final class CameraService: NSObject, ObservableObject {
             d.videoZoomFactor = clamp(z / lens.base, d.minAvailableVideoZoomFactor, d.maxAvailableVideoZoomFactor)
             d.unlockForConfiguration()
         }
+        handoff.begin(from: old.device, to: d)
+        let t0 = CACurrentMediaTime()
         session.beginConfiguration()
         session.removeInput(old)
-        if session.canAddInput(lens.input) { session.addInput(lens.input) } else { session.addInput(old); session.commitConfiguration(); return }
+        guard session.canAddInput(lens.input) else {
+            session.addInput(old)
+            session.commitConfiguration()
+            handoff.cancel(d)
+            return
+        }
+        session.addInput(lens.input)
         videoInput = lens.input
         device = d
         zoomScale = 1 / lens.base
-        let dims = d.activeFormat.supportedMaxPhotoDimensions
-        if let best = dims.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }),
-           best.width != photoOutput.maxPhotoDimensions.width || best.height != photoOutput.maxPhotoDimensions.height {
-            photoOutput.maxPhotoDimensions = best
-        }
+        updateMaxPhotoDimensions(for: d)
+        applyConnectionSettings()
         session.commitConfiguration()
-        applyConnectionSettings(position: .back, mode: mode)
-        let flash = d.hasFlash, desc = describe(d)
+        applyConnectionSettings()
+        lastSwitchConfigMs = Int(((CACurrentMediaTime() - t0) * 1000).rounded())
+        let flash = d.hasFlash
         DispatchQueue.main.async {
             self.hasFlash = flash
-            self.info = desc
             self.watchRotation(for: d)
         }
     }
@@ -502,11 +525,11 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
         if connection.videoRotationAngle != portraitAngleSnapshot.get(), !orientationFixPending.get() {
             orientationFixPending.set(true)
             sessionQueue.async {
-                self.applyConnectionSettings(position: self.currentPosition, mode: self.mode)
+                self.applyConnectionSettings()
                 self.orientationFixPending.set(false)
             }
         }
-        guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer), handoff.accept(pb, from: connection) else { return }
         onVideoFrame?(pb, CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
     }
 }
