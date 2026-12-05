@@ -33,7 +33,7 @@ struct Tr {
         // 设置
         "sectCompose": "Framing", "optGrid": "Thirds grid", "optLevel": "Level",
         "optAutoFrame": "AI auto framing", "optAutoFrameSub": "Zooms in and moves to the best composition once a subject is found",
-        "lastPhoto": "Last photo:", "sectApp": "Appearance", "theme": "Theme", "light": "Light", "dark": "Dark", "language": "Language",
+        "lastPhotoRes": "Last photo:", "sectApp": "Appearance", "theme": "Theme", "light": "Light", "dark": "Dark", "language": "Language",
         // AI 构图
         "searching": "Looking for a subject…", "noSubject": "No subject found. Tap the screen to pick one",
         "analyzing": "AI is reading the scene. Hold still", "aimRing": "Angle guide · aim at the ring",
@@ -64,7 +64,7 @@ struct Tr {
         "p0": "原片",
         "sectCompose": "构图", "optGrid": "三分线网格", "optLevel": "水平仪",
         "optAutoFrame": "AI 自动取景", "optAutoFrameSub": "识别到主体后自动放大，并移到最佳构图位置",
-        "lastPhoto": "上一张照片：", "sectApp": "外观", "theme": "主题", "light": "浅色", "dark": "深色", "language": "语言",
+        "lastPhotoRes": "上一张照片：", "sectApp": "外观", "theme": "主题", "light": "浅色", "dark": "深色", "language": "语言",
         "searching": "寻找主体中…", "noSubject": "没识别到主体，点一下画面来指定",
         "analyzing": "AI 正在分析画面，请稳住手机", "aimRing": "拍照角度引导 · 对准圆环",
         "framing": "AI 推荐构图，正在拉近…", "alignFrame": "移动手机，对齐取景框", "aiDoneHint": "AI 构图完成 ✓",

@@ -32,6 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check translations for duplicate keys
+        # 字典里重复的键会让 App 一打开就崩，编译器查不出来
+        run: python3 ios/scripts/check_l10n.py ios/EvoCamera/Localization/L10n.swift
+
       - name: Check secrets
         run: |
           missing=""

@@ -46,7 +46,7 @@ struct SettingsSheet: View {
                 Section {
                     Text(store.camera.info).font(.system(size: 10, design: .monospaced)).foregroundStyle(p.muted)
                     if !store.camera.lastPhotoInfo.isEmpty {
-                        Text(tr("lastPhoto") + " " + store.camera.lastPhotoInfo).font(.footnote).foregroundStyle(p.muted)
+                        Text(tr("lastPhotoRes") + " " + store.camera.lastPhotoInfo).font(.footnote).foregroundStyle(p.muted)
                     }
                     Text("Evo Camera \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                         .font(.footnote).foregroundStyle(p.muted)
