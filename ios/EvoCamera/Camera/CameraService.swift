@@ -248,7 +248,20 @@ final class CameraService: NSObject, ObservableObject {
             let fd = CMVideoFormatDescriptionGetDimensions(m.0.formatDescription)
             return " · 所有格式最高 \(m.1.width)×\(m.1.height)（\(fd.width)×\(fd.height) \(fourCC(m.0))）"
         } ?? ""
-        let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · 最高可拍 \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height) (\(Int((Double(photoOutput.maxPhotoDimensions.width) * Double(photoOutput.maxPhotoDimensions.height) / 1_000_000).rounded()))MP) \(fourCC(d.activeFormat))\(allMaxDesc)"
+        // 诊断：各个物理镜头（全部格式 / 多机位可用格式）的最高拍照像素，看能不能用多机位模式拿 48MP
+        func mp(_ x: CMVideoDimensions?) -> String {
+            guard let x else { return "-" }
+            return "\(Int((Double(x.width) * Double(x.height) / 1_000_000).rounded()))"
+        }
+        func lensMax(_ t: AVCaptureDevice.DeviceType) -> String {
+            guard let dev = AVCaptureDevice.default(t, for: .video, position: .back) else { return "无" }
+            let area = { (x: CMVideoDimensions) in Int(x.width) * Int(x.height) }
+            let all = dev.formats.flatMap(\.supportedMaxPhotoDimensions).max { area($0) < area($1) }
+            let multi = dev.formats.filter(\.isMultiCamSupported).flatMap(\.supportedMaxPhotoDimensions).max { area($0) < area($1) }
+            return "\(mp(all))/\(mp(multi))"
+        }
+        let lensDiag = "\n镜头最高MP(全部/多机位)：超广 \(lensMax(.builtInUltraWideCamera)) 主 \(lensMax(.builtInWideAngleCamera)) 长焦 \(lensMax(.builtInTelephotoCamera)) · 多机位支持 \(AVCaptureMultiCamSession.isMultiCamSupported ? "是" : "否")"
+        let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · 最高可拍 \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height) (\(Int((Double(photoOutput.maxPhotoDimensions.width) * Double(photoOutput.maxPhotoDimensions.height) / 1_000_000).rounded()))MP) \(fourCC(d.activeFormat))\(allMaxDesc)\(lensDiag)"
         DispatchQueue.main.async {
             self.position = position
             self.lensStops = stops
