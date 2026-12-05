@@ -34,10 +34,10 @@ struct Viewfinder: View {
                 MagnifyGesture()
                     .onChanged { v in
                         let base = pinchBase ?? camera.zoom
-                        if pinchBase == nil { pinchBase = base }
+                        if pinchBase == nil { pinchBase = base; camera.setPinching(true) }
                         camera.setZoom(base * v.magnification)
                     }
-                    .onEnded { _ in pinchBase = nil }
+                    .onEnded { _ in pinchBase = nil; camera.setPinching(false) }
             )
             .overlay(alignment: .top) { hud }
             .overlay(alignment: .bottom) {
