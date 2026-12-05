@@ -33,6 +33,8 @@ struct Tr {
         // 设置
         "sectCompose": "Framing", "optGrid": "Thirds grid", "optLevel": "Level",
         "optAutoFrame": "AI auto framing", "optAutoFrameSub": "Zooms in and moves to the best composition once a subject is found",
+        "sectCamera": "Camera", "optMaxRes": "48MP max resolution",
+        "optMaxResSub": "Full 48MP at 0.5×, 1× and telephoto. Switching lenses pauses for about 0.3 s and the viewfinder runs at 30 fps",
         "lastPhotoRes": "Last photo:", "sectApp": "Appearance", "theme": "Theme", "light": "Light", "dark": "Dark", "language": "Language",
         // AI 构图
         "searching": "Looking for a subject…", "noSubject": "No subject found. Tap the screen to pick one",
@@ -64,6 +66,8 @@ struct Tr {
         "p0": "原片",
         "sectCompose": "构图", "optGrid": "三分线网格", "optLevel": "水平仪",
         "optAutoFrame": "AI 自动取景", "optAutoFrameSub": "识别到主体后自动放大，并移到最佳构图位置",
+        "sectCamera": "相机", "optMaxRes": "48MP 最高像素",
+        "optMaxResSub": "0.5×、1×、长焦拍满 4800 万像素。切换镜头会停顿约 0.3 秒，取景变成 30 帧",
         "lastPhotoRes": "上一张照片：", "sectApp": "外观", "theme": "主题", "light": "浅色", "dark": "深色", "language": "语言",
         "searching": "寻找主体中…", "noSubject": "没识别到主体，点一下画面来指定",
         "analyzing": "AI 正在分析画面，请稳住手机", "aimRing": "拍照角度引导 · 对准圆环",

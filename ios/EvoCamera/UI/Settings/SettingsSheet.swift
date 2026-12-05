@@ -19,6 +19,17 @@ struct SettingsSheet: View {
                         .foregroundStyle(p.accent)
                 } header: { Text(tr("adjust")) }
 
+                if store.camera.maxResAvailable {
+                    Section {
+                        Toggle(isOn: $settings.maxResolution) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("optMaxRes"))
+                                Text(tr("optMaxResSub")).font(.footnote).foregroundStyle(p.muted)
+                            }
+                        }
+                    } header: { Text(tr("sectCamera")) }
+                }
+
                 Section {
                     Toggle(tr("optGrid"), isOn: $settings.showGrid)
                     Toggle(tr("optLevel"), isOn: $settings.showLevel)

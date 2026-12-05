@@ -84,6 +84,8 @@ final class CameraStore: ObservableObject {
         self.settings = settings
         composition.autoZoom = settings.aiAutoZoom
         settings.$aiAutoZoom.sink { [weak self] v in self?.composition.autoZoom = v }.store(in: &bag)
+        camera.setMaxResolution(settings.maxResolution)
+        settings.$maxResolution.dropFirst().sink { [weak self] v in self?.camera.setMaxResolution(v) }.store(in: &bag)
         camera.start(mode: captureMode)
         motion.start()
     }
