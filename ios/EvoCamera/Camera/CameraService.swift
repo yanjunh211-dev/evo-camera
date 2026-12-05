@@ -27,6 +27,8 @@ final class CameraService: NSObject, ObservableObject {
     @Published private(set) var hasFlash = false
     @Published private(set) var authorized: Bool?
     @Published private(set) var info = ""
+    /// 上一张照片实际的像素（设置里显示，让用户知道系统真正给了多少）
+    @Published private(set) var lastPhotoInfo = ""
 
     let session = AVCaptureSession()
     /// 相机画面回调（在 videoQueue 上）
@@ -96,18 +98,21 @@ final class CameraService: NSObject, ObservableObject {
         return found.first
     }
 
-    /// 选一个 4:3、宽 1920 左右的取景格式（画面清楚又不卡），优先能跑 60 帧的（取景更丝滑），拍照 1200 万像素
+    /// 选 4:3 取景格式：先看系统允许拍的最高像素（不写死，新系统 / 新机型开放更高就自动用上），
+    /// 再优先能跑 60 帧的（取景更丝滑），最后选宽度接近 1920 的
     private func pickPhotoFormat(_ d: AVCaptureDevice) -> AVCaptureDevice.Format? {
         let candidates = d.formats.filter { f in
             let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let ratio = CGFloat(dim.width) / CGFloat(dim.height)
-            return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440 && dim.width <= 2016
+            return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440
                 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
                 && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
+        func maxPhoto(_ f: AVCaptureDevice.Format) -> Int { f.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0 }
         return candidates.max { a, b in
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
+            if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
             if supports60(a) != supports60(b) { return !supports60(a) }
             return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920)
         }
@@ -201,9 +206,9 @@ final class CameraService: NSObject, ObservableObject {
             session.addOutput(photoOutput)
         }
         photoOutput.maxPhotoQualityPrioritization = .quality
-        // 拍照分辨率：1200 万像素（用户 2026-12-05 决定：多摄虚拟镜头切换顺滑，第三方 App 在它上面拍不了更高像素）
+        // 拍照分辨率：系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）
         let dims = d.activeFormat.supportedMaxPhotoDimensions
-        if let best = dims.filter({ $0.width <= 4100 }).max(by: { $0.width * $0.height < $1.width * $1.height }) ?? dims.first {
+        if let best = dims.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
             photoOutput.maxPhotoDimensions = best
         }
 
@@ -346,6 +351,11 @@ final class CameraService: NSObject, ObservableObject {
             let id = settings.uniqueID
             let delegate = PhotoDelegate { [weak self] result in
                 self?.sessionQueue.async { self?.photoDelegates[id] = nil }
+                if case .success(let img) = result {
+                    let w = Int(img.extent.width), h = Int(img.extent.height)
+                    let mp = Int((Double(w * h) / 1_000_000).rounded())
+                    DispatchQueue.main.async { self?.lastPhotoInfo = "\(w)×\(h) · \(mp)MP" }
+                }
                 completion(result)
             }
             self.photoDelegates[id] = delegate
