@@ -220,9 +220,8 @@ final class CameraStore: ObservableObject {
     // MARK: 录像
 
     private func startRecording() {
-        let aspect = pipeline.lastFrameAspect.get()
-        // 录像用整幅画面（9:16，竖屏 1080×1920）
-        let size = aspect < 1 ? CGSize(width: 1080, height: 1080 / aspect) : CGSize(width: 1920, height: 1920 / aspect)
+        // 录像画面是取景裁出来的 9:16，输出竖屏 1080×1920
+        let size = CGSize(width: 1080, height: (1080 / displayAspect).rounded())
         let audio = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         do {
             let r = try VideoRecorder(size: size, transform: motion.videoTransform(front: camera.position == .front), withAudio: audio)

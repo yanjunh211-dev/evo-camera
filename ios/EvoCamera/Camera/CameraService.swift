@@ -74,7 +74,10 @@ final class CameraService: NSObject, ObservableObject {
             await MainActor.run { self.authorized = granted }
             guard granted else { return }
             sessionQueue.async {
-                if !self.configured { self.configure(position: .back, mode: mode) }
+                if !self.configured {
+                    self.configure(position: .back, mode: mode)
+                    if mode == .video { self.startAudio() }
+                }
                 if !self.session.isRunning { self.session.startRunning() }
                 let running = self.session.isRunning
                 DispatchQueue.main.async { self.isRunning = running }
@@ -158,14 +161,10 @@ final class CameraService: NSObject, ObservableObject {
             }
             if c.isVideoRotationAngleSupported(portraitAngle) { c.videoRotationAngle = portraitAngle }
         }
-        guard let c = videoOutput.connection(with: .video), let d = device else { return }
-        // 取景和录像用的是同一路画面，防抖算法会让画面延后。电影级防抖延迟接近 1 秒，
-        // 所以录像只用"低延迟防抖"（不增加延迟，画面稍微裁一点）；不支持就不防抖。
-        var stab: AVCaptureVideoStabilizationMode = .off
-        if mode == .video, #available(iOS 26.0, *), d.activeFormat.isVideoStabilizationModeSupported(.lowLatency) {
-            stab = .lowLatency
+        // 不开防抖：防抖会让取景延后，而且拍照 / 录像切换时改防抖会让摄像头重新配置（卡一下）
+        if let c = videoOutput.connection(with: .video), c.isVideoStabilizationSupported {
+            c.preferredVideoStabilizationMode = .off
         }
-        if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = stab }
     }
 
     private func configureSession(position: AVCaptureDevice.Position, mode: CaptureMode) {
@@ -176,21 +175,19 @@ final class CameraService: NSObject, ObservableObject {
         if let old = videoInput { session.removeInput(old); videoInput = nil }
         guard let input = try? AVCaptureDeviceInput(device: d), session.canAddInput(input) else { return }
 
-        if mode == .photo {
-            session.sessionPreset = .inputPriority
-        } else {
-            session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
-        }
+        // 拍照和录像共用同一个 4:3 画面格式：录像时由画面流水线裁成 9:16。
+        // 这样切换拍照 / 录像不用重新配置摄像头，不会卡。
+        session.sessionPreset = .inputPriority
         session.addInput(input)
         videoInput = input
         device = d
 
-        if mode == .photo, let fmt = pickPhotoFormat(d) {
+        if let fmt = pickPhotoFormat(d) {
             if (try? d.lockForConfiguration()) != nil {
                 d.activeFormat = fmt
                 d.unlockForConfiguration()
             }
-        } else if mode == .photo {
+        } else {
             session.sessionPreset = .photo
         }
         setSmoothFrameRate(d)
@@ -210,20 +207,6 @@ final class CameraService: NSObject, ObservableObject {
         let dims = d.activeFormat.supportedMaxPhotoDimensions
         if let best = dims.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
             photoOutput.maxPhotoDimensions = best
-        }
-
-        // 录像模式才要麦克风（拍照模式不弹麦克风权限）
-        if mode == .video {
-            if audioInput == nil, let mic = AVCaptureDevice.default(for: .audio), let ai = try? AVCaptureDeviceInput(device: mic), session.canAddInput(ai) {
-                session.addInput(ai); audioInput = ai
-            }
-            if !session.outputs.contains(audioOutput), session.canAddOutput(audioOutput) {
-                audioOutput.setSampleBufferDelegate(self, queue: videoQueue)
-                session.addOutput(audioOutput)
-            }
-        } else {
-            if let ai = audioInput { session.removeInput(ai); audioInput = nil }
-            if session.outputs.contains(audioOutput) { session.removeOutput(audioOutput) }
         }
 
         // 变焦：超广角设备上硬件 zoom 1.0 = 0.5×
@@ -260,15 +243,48 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
 
+    /// 拍照 / 录像切换：画面不动（同一套摄像头设置），只开关麦克风。
+    /// 麦克风放在单独的录音会话里，开关它不会打断取景画面。
     func switchMode(_ mode: CaptureMode) {
         sessionQueue.async {
             guard self.configured, mode != self.mode else { return }
-            if mode == .video, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            self.mode = mode
+        }
+        if mode == .video { startAudio() } else { stopAudio() }
+    }
+
+    // MARK: 录音（单独的会话，录像模式才开，拍照模式不弹麦克风权限）
+
+    private let audioSession = AVCaptureSession()
+    private let audioQueue = DispatchQueue(label: "evo.camera.audio")
+
+    private func startAudio() {
+        audioQueue.async {
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
                 let sem = DispatchSemaphore(value: 0)
                 AVCaptureDevice.requestAccess(for: .audio) { _ in sem.signal() }
                 sem.wait()
             }
-            self.configure(position: self.currentPosition, mode: mode)
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+            if self.audioInput == nil {
+                self.audioSession.beginConfiguration()
+                if let mic = AVCaptureDevice.default(for: .audio), let ai = try? AVCaptureDeviceInput(device: mic),
+                   self.audioSession.canAddInput(ai) {
+                    self.audioSession.addInput(ai); self.audioInput = ai
+                }
+                if self.audioSession.canAddOutput(self.audioOutput) {
+                    self.audioOutput.setSampleBufferDelegate(self, queue: self.videoQueue)
+                    self.audioSession.addOutput(self.audioOutput)
+                }
+                self.audioSession.commitConfiguration()
+            }
+            if !self.audioSession.isRunning { self.audioSession.startRunning() }
+        }
+    }
+
+    private func stopAudio() {
+        audioQueue.async {
+            if self.audioSession.isRunning { self.audioSession.stopRunning() }
         }
     }
 
