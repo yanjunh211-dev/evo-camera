@@ -13,6 +13,10 @@ def main():
     if not apps:
         print("没找到 App"); return
     app = apps[0]["id"]
+    builds = call("GET", f"{API}/builds?filter[app]={app}&sort=-uploadedDate&limit=4", tok)["data"]
+    for b in builds:
+        a = b["attributes"]
+        print("build", a.get("version"), a.get("processingState"), "uploaded", a.get("uploadedDate"), "expired", a.get("expired"))
     try:
         subs = call("GET", f"{API}/apps/{app}/betaFeedbackCrashSubmissions?limit=5&sort=-createdDate", tok)["data"]
     except urllib.error.HTTPError as e:
