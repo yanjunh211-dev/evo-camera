@@ -12,7 +12,7 @@ final class FramePipeline {
     let state = Locked(RenderState())
     let recorder = Locked<VideoRecorder?>(nil)
     /// 当前整幅画面的宽高比（竖屏）
-    private(set) var lastFrameAspect = Locked<CGFloat>(3.0 / 4)
+    let lastFrameAspect = Locked<CGFloat>(3.0 / 4)
     /// 最近一帧（拍照失败时兜底用）
     private let lastImage = Locked<CIImage?>(nil)
 

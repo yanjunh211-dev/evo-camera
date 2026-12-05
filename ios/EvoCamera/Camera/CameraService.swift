@@ -318,8 +318,8 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async { self.wantedTier = mp }
     }
 
-    /// 这次拍照用的尺寸：用户选的档位里最大的；这台手机没有这一档就用不超过它的最高档
-    /// 返回拍摄尺寸和拍完要缩小的比例（24MP = 用 48MP 拍再缩小）
+    /// 这次拍照用的尺寸和拍完要缩小的比例：用户选的档位里最大的，这台手机没有这一档就用不超过它的最高档；
+    /// 24MP = 用 48MP 拍再缩小
     private func photoDimensions() -> (dims: CMVideoDimensions, scale: CGFloat) {
         let dims = (device?.activeFormat.supportedMaxPhotoDimensions ?? [])
             .filter { $0.width * $0.height <= photoOutput.maxPhotoDimensions.width * photoOutput.maxPhotoDimensions.height }
@@ -467,9 +467,6 @@ final class CameraService: NSObject, ObservableObject {
             self.photoOutput.capturePhoto(with: settings, delegate: delegate)
         }
     }
-
-    /// 当前画面的宽高比（宽 / 高，竖屏）
-    var frameAspect: CGFloat { mode == .photo ? 3.0 / 4 : 9.0 / 16 }
 }
 
 extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {

@@ -14,8 +14,6 @@ enum FlashMode: Int, CaseIterable {
 
 /// 照片像素档位：把相机支持的拍照尺寸归到 12 / 24 / 48 百万像素三档
 enum PhotoTier {
-    static let all = [12, 24, 48]
-    static let highest = 48
     /// 默认档位（用户 2026-12-04 选的 24MP：细节够、文件不太大）
     static let defaultTier = 24
 
