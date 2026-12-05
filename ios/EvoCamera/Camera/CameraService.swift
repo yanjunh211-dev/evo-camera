@@ -107,10 +107,12 @@ final class CameraService: NSObject, ObservableObject {
         let candidates = d.formats.filter { f in
             let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let ratio = CGFloat(dim.width) / CGFloat(dim.height)
+            // 不限像素编码：新机型的 4800 万像素拍照可能只挂在 10 位等格式上（取景输出统一转成 420f）
             return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440
                 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
-                && [kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
-                    .contains(CMFormatDescriptionGetMediaSubType(f.formatDescription))
+        }
+        func is420f(_ f: AVCaptureDevice.Format) -> Bool {
+            CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int { f.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0 }
@@ -118,6 +120,7 @@ final class CameraService: NSObject, ObservableObject {
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
             if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
             if supports60(a) != supports60(b) { return !supports60(a) }
+            if is420f(a) != is420f(b) { return !is420f(a) }
             return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920)
         }
     }
@@ -234,7 +237,18 @@ final class CameraService: NSObject, ObservableObject {
         self.currentPosition = position
         configured = true
         applyZoom(1, ramp: false)
-        let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · 最高可拍 \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height) (\(Int((Double(photoOutput.maxPhotoDimensions.width) * Double(photoOutput.maxPhotoDimensions.height) / 1_000_000).rounded()))MP)"
+        // 诊断：这个摄像头所有格式里系统允许的最高拍照尺寸（不论比例、编码），以及当前格式的编码
+        func fourCC(_ f: AVCaptureDevice.Format) -> String {
+            let t = CMFormatDescriptionGetMediaSubType(f.formatDescription)
+            return String(bytes: [24, 16, 8, 0].map { UInt8((t >> $0) & 0xFF) }, encoding: .ascii) ?? "?"
+        }
+        let allMax = d.formats.flatMap { f in f.supportedMaxPhotoDimensions.map { (f, $0) } }
+            .max { Int($0.1.width) * Int($0.1.height) < Int($1.1.width) * Int($1.1.height) }
+        let allMaxDesc = allMax.map { m in
+            let fd = CMVideoFormatDescriptionGetDimensions(m.0.formatDescription)
+            return " · 所有格式最高 \(m.1.width)×\(m.1.height)（\(fd.width)×\(fd.height) \(fourCC(m.0))）"
+        } ?? ""
+        let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · 最高可拍 \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height) (\(Int((Double(photoOutput.maxPhotoDimensions.width) * Double(photoOutput.maxPhotoDimensions.height) / 1_000_000).rounded()))MP) \(fourCC(d.activeFormat))\(allMaxDesc)"
         DispatchQueue.main.async {
             self.position = position
             self.lensStops = stops
