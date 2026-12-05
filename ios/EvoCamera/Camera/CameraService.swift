@@ -27,15 +27,11 @@ final class CameraService: NSObject, ObservableObject {
     @Published private(set) var hasFlash = false
     @Published private(set) var authorized: Bool?
     @Published private(set) var info = ""
-    /// 这个镜头支持的像素档位（比如 [12, 24, 48]；前置可能只有 [12]）
-    @Published private(set) var photoTiers: [Int] = [12]
 
     let session = AVCaptureSession()
     /// 相机画面回调（在 videoQueue 上）
     var onVideoFrame: ((CVPixelBuffer, CMTime) -> Void)?
     var onAudioSample: ((CMSampleBuffer) -> Void)?
-    /// 重新配置相机（换镜头、前后切换、拍照/录像切换）开始和结束时调用，用来做模糊过渡
-    var onReconfigure: ((_ begin: Bool) -> Void)?
     let videoQueue = DispatchQueue(label: "evo.camera.video", qos: .userInteractive)
 
     private let sessionQueue = DispatchQueue(label: "evo.camera.session")
@@ -64,11 +60,6 @@ final class CameraService: NSObject, ObservableObject {
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     static let maxUserZoom: CGFloat = 25
-    /// 用户选的像素档位（sessionQueue 上读写）
-    private var wantedTier = PhotoTier.defaultTier
-    /// 正在双指变焦 / 最近一次要的倍数（sessionQueue）
-    private var pinching = false
-    private var userZoom: CGFloat = 1
 
     // MARK: 启动
 
@@ -105,33 +96,26 @@ final class CameraService: NSObject, ObservableObject {
         return found.first
     }
 
-    /// 选 4:3 的取景格式：优先能拍最高像素的（4800 万像素往往只在大尺寸格式里才有，所以不限宽度上限），
-    /// 其次能跑 60 帧的（取景更丝滑），再看宽度接近 1920
+    /// 选一个 4:3、宽 1920 左右的取景格式（画面清楚又不卡），优先能跑 60 帧的（取景更丝滑），拍照 1200 万像素
     private func pickPhotoFormat(_ d: AVCaptureDevice) -> AVCaptureDevice.Format? {
         let candidates = d.formats.filter { f in
             let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let ratio = CGFloat(dim.width) / CGFloat(dim.height)
-            let sub = CMFormatDescriptionGetMediaSubType(f.formatDescription)
-            return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440
+            return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440 && dim.width <= 2016
                 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
-                && (sub == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || sub == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+                && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         }
-        func maxPhoto(_ f: AVCaptureDevice.Format) -> Int32 { f.supportedMaxPhotoDimensions.map { $0.width * $0.height }.max() ?? 0 }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         return candidates.max { a, b in
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
-            if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
             if supports60(a) != supports60(b) { return !supports60(a) }
             return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920)
         }
     }
 
     /// 在 sessionQueue 上调用
-    private func configure(position: AVCaptureDevice.Position, mode: CaptureMode, zoom: CGFloat = 1) {
-        let animated = configured
-        if animated { onReconfigure?(true) }
-        defer { if animated { onReconfigure?(false) } }
-        configureSession(position: position, mode: mode, zoom: zoom)
+    private func configure(position: AVCaptureDevice.Position, mode: CaptureMode) {
+        configureSession(position: position, mode: mode)
         // 方向和防抖要在配置提交之后再设：切换前后镜头时，新的画面连接要提交后才建立好，
         // 提前设会落空，前置画面就会是横的。
         applyConnectionSettings(position: position, mode: mode)
@@ -179,14 +163,11 @@ final class CameraService: NSObject, ObservableObject {
         if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = stab }
     }
 
-    private func configureSession(position: AVCaptureDevice.Position, mode: CaptureMode, zoom: CGFloat) {
+    private func configureSession(position: AVCaptureDevice.Position, mode: CaptureMode) {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
-        // 后置拍照：直接用单个物理镜头（广角 / 超广角 / 长焦）。
-        // 系统的"多摄虚拟镜头"不开放 4800 万像素拍照，只能拍 1200 万，所以拍照模式不用它。
-        let lens = position == .back && mode == .photo ? lensFor(zoom: zoom) : nil
-        guard let d = lens?.device ?? pickDevice(position) else { return }
+        guard let d = pickDevice(position) else { return }
         if let old = videoInput { session.removeInput(old); videoInput = nil }
         guard let input = try? AVCaptureDeviceInput(device: d), session.canAddInput(input) else { return }
 
@@ -220,15 +201,11 @@ final class CameraService: NSObject, ObservableObject {
             session.addOutput(photoOutput)
         }
         photoOutput.maxPhotoQualityPrioritization = .quality
-        // 拍照分辨率上限设成这个镜头的最高像素，每次拍照再按用户选的档位取（见 photoDimensions）
+        // 拍照分辨率：1200 万像素（用户 2026-12-05 决定：多摄虚拟镜头切换顺滑，第三方 App 在它上面拍不了更高像素）
         let dims = d.activeFormat.supportedMaxPhotoDimensions
-        if let best = dims.max(by: { $0.width * $0.height < $1.width * $1.height }) {
+        if let best = dims.filter({ $0.width <= 4100 }).max(by: { $0.width * $0.height < $1.width * $1.height }) ?? dims.first {
             photoOutput.maxPhotoDimensions = best
         }
-        // 24MP：系统自带的 24MP 要开"延迟处理"才真的出 24MP，所以我们用 48MP 拍再缩小到 24MP（见 capturePhoto）
-        var tierSet = Set(dims.map { PhotoTier.tier(of: $0) }).subtracting([24])
-        if tierSet.contains(48) { tierSet.insert(24) }
-        let tiers = tierSet.sorted()
 
         // 录像模式才要麦克风（拍照模式不弹麦克风权限）
         if mode == .video {
@@ -244,44 +221,37 @@ final class CameraService: NSObject, ObservableObject {
             if session.outputs.contains(audioOutput) { session.removeOutput(audioOutput) }
         }
 
+        // 变焦：超广角设备上硬件 zoom 1.0 = 0.5×
+        let switchOver = d.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        let hasUltra = d.deviceType == .builtInTripleCamera || d.deviceType == .builtInDualWideCamera
+        zoomScale = hasUltra ? (switchOver.first ?? 2) : 1
         var stops: [CGFloat] = []
-        if let lens {
-            // 物理镜头：硬件 zoom 1.0 = 这个镜头自己的倍数（超广角 0.5、长焦比如 4 或 5）
-            zoomScale = 1 / lens.base
-            let l = backLenses()
-            if l.ultra != nil { stops.append(0.5) }
-            stops += [1, 2]
-            if let t = l.tele, l.teleX > 2.4 {
-                stops.append(l.teleX)
-                // 和苹果相机一样：长焦是 4800 万像素的（比如 iPhone 17 Pro 的 4×），再加一个 2 倍裁切档（8×）
-                let tele48 = t.formats.contains { f in f.supportedMaxPhotoDimensions.contains { PhotoTier.tier(of: $0) == 48 } }
-                if tele48 { stops.append(l.teleX * 2) }
-            }
-        } else {
-            // 虚拟多摄（录像）：超广角设备上硬件 zoom 1.0 = 0.5×
-            let switchOver = d.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
-            let hasUltra = d.deviceType == .builtInTripleCamera || d.deviceType == .builtInDualWideCamera
-            zoomScale = hasUltra ? (switchOver.first ?? 2) : 1
-            if hasUltra { stops.append(0.5) }
-            stops.append(1)
-            if position == .back { stops.append(2) }
-            if d.deviceType == .builtInTripleCamera || d.deviceType == .builtInDualCamera, let tele = switchOver.last {
-                let t = (tele / zoomScale * 10).rounded() / 10
-                if t > 2.4 { stops.append(t) }
+        if hasUltra { stops.append(0.5) }
+        stops.append(1)
+        if position == .back { stops.append(2) }
+        if d.deviceType == .builtInTripleCamera || d.deviceType == .builtInDualCamera, let tele = switchOver.last {
+            let t = (tele / zoomScale * 10).rounded() / 10
+            if t > 2.4 {
+                stops.append(t)
+                // 和苹果相机一样：长焦是 4800 万像素的（比如 iPhone 17 Pro 的 4×），再加一个 2 倍档（8×）
+                if let tele = AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back),
+                   tele.formats.contains(where: { f in f.supportedMaxPhotoDimensions.contains { Int($0.width) * Int($0.height) > 36_000_000 } }) {
+                    stops.append(t * 2)
+                }
             }
         }
         let flash = d.hasFlash
         self.mode = mode
         self.currentPosition = position
         configured = true
-        applyZoom(zoom, ramp: false)
+        applyZoom(1, ramp: false)
         let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · photo \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height)"
         DispatchQueue.main.async {
             self.position = position
             self.lensStops = stops
             self.hasFlash = flash
+            self.zoom = 1
             self.info = desc
-            self.photoTiers = tiers.isEmpty ? [12] : tiers
         }
     }
 
@@ -313,65 +283,6 @@ final class CameraService: NSObject, ObservableObject {
         d.unlockForConfiguration()
     }
 
-    /// 设置像素档位（12 / 24 / 48）
-    func setPhotoTier(_ mp: Int) {
-        sessionQueue.async { self.wantedTier = mp }
-    }
-
-    /// 这次拍照用的尺寸和拍完要缩小的比例：用户选的档位里最大的，这台手机没有这一档就用不超过它的最高档；
-    /// 24MP = 用 48MP 拍再缩小
-    private func photoDimensions() -> (dims: CMVideoDimensions, scale: CGFloat) {
-        let dims = (device?.activeFormat.supportedMaxPhotoDimensions ?? [])
-            .filter { $0.width * $0.height <= photoOutput.maxPhotoDimensions.width * photoOutput.maxPhotoDimensions.height }
-            .filter { PhotoTier.tier(of: $0) != 24 }
-        let area = { (d: CMVideoDimensions) in Int(d.width) * Int(d.height) }
-        if wantedTier == 24, let big = dims.first(where: { PhotoTier.tier(of: $0) == 48 }) {
-            return (big, (24.0 / 48.0).squareRoot())
-        }
-        let fit = dims.filter { PhotoTier.tier(of: $0) <= wantedTier }.max { area($0) < area($1) }
-        return (fit ?? dims.min { area($0) < area($1) } ?? photoOutput.maxPhotoDimensions, 1)
-    }
-
-    // MARK: 物理镜头（后置拍照用）
-
-    private struct BackLenses {
-        var ultra: AVCaptureDevice?, wide: AVCaptureDevice?, tele: AVCaptureDevice?
-        /// 长焦是几倍（相对广角）
-        var teleX: CGFloat = 0
-    }
-    private var cachedLenses: BackLenses?
-
-    private func backLenses() -> BackLenses {
-        if let c = cachedLenses { return c }
-        var l = BackLenses()
-        l.ultra = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back)
-        l.wide = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-        l.tele = AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back)
-        if l.tele != nil {
-            // 长焦倍数：从系统多摄的切换点算（三摄 [2, 8] → 4×；双摄 [2] → 2×）
-            if let tri = AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back) {
-                let s = tri.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
-                if s.count >= 2 { l.teleX = s[1] / s[0] }
-            } else if let dual = AVCaptureDevice.default(.builtInDualCamera, for: .video, position: .back),
-                      let s = dual.virtualDeviceSwitchOverVideoZoomFactors.first {
-                l.teleX = CGFloat(truncating: s)
-            }
-            l.teleX = (l.teleX * 10).rounded() / 10
-            if l.teleX < 1.5 { l.tele = nil }
-        }
-        cachedLenses = l
-        return l
-    }
-
-    /// 某个倍数该用哪个物理镜头，以及这个镜头本身是几倍
-    private func lensFor(zoom z: CGFloat) -> (device: AVCaptureDevice, base: CGFloat)? {
-        let l = backLenses()
-        guard let wide = l.wide else { return nil }
-        if z < 0.95, let u = l.ultra { return (u, 0.5) }
-        if let t = l.tele, z >= l.teleX - 0.05 { return (t, l.teleX) }
-        return (wide, 1)
-    }
-
     // MARK: 变焦
 
     /// 设置变焦（用户倍数）。ramp：镜头按钮平滑过渡
@@ -379,29 +290,8 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async { self.applyZoom(z, ramp: ramp) }
     }
 
-    /// 双指变焦开始 / 结束。捏的过程中尽量不换镜头（用数码放大顶着，避免一捏一卡），
-    /// 松手后再换到这个倍数该用的镜头；只有当前镜头够不着（比如往 0.5× 缩）才马上换。
-    func setPinching(_ on: Bool) {
-        sessionQueue.async {
-            self.pinching = on
-            if !on { self.applyZoom(self.userZoom, ramp: false) }
-        }
-    }
-
     private func applyZoom(_ z: CGFloat, ramp: Bool) {
         guard let d = device else { return }
-        // 后置拍照用的是单个物理镜头：倍数跨过镜头分界（比如 0.5→1、2→5）就换镜头
-        userZoom = z
-        if configured, mode == .photo, currentPosition == .back,
-           let lens = lensFor(zoom: clamp(z, backLenses().ultra != nil ? 0.5 : 1, CameraService.maxUserZoom)),
-           lens.device.uniqueID != d.uniqueID {
-            // 捏的过程中，当前镜头还能放大到这个倍数就先不换（数码放大），松手再换
-            let reachable = z * zoomScale >= d.minAvailableVideoZoomFactor
-            if !(pinching && reachable) {
-                configure(position: .back, mode: .photo, zoom: z)
-                return
-            }
-        }
         let lo = d.minAvailableVideoZoomFactor
         let hi = min(d.maxAvailableVideoZoomFactor, CameraService.maxUserZoom * zoomScale)
         let factor = clamp(z * zoomScale, lo, hi)
@@ -450,18 +340,13 @@ final class CameraService: NSObject, ObservableObject {
     func capturePhoto(flash: FlashMode, completion: @escaping (Result<CIImage, Error>) -> Void) {
         sessionQueue.async {
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-            let (dims, scale) = self.photoDimensions()
-            settings.maxPhotoDimensions = dims
+            settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
             settings.photoQualityPrioritization = .balanced
             if self.photoOutput.supportedFlashModes.contains(flash.avMode) { settings.flashMode = flash.avMode }
             let id = settings.uniqueID
             let delegate = PhotoDelegate { [weak self] result in
                 self?.sessionQueue.async { self?.photoDelegates[id] = nil }
-                if scale < 1, case .success(let img) = result {
-                    completion(.success(img.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])))
-                } else {
-                    completion(result)
-                }
+                completion(result)
             }
             self.photoDelegates[id] = delegate
             self.photoOutput.capturePhoto(with: settings, delegate: delegate)

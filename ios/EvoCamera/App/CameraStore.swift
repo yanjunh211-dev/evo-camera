@@ -69,7 +69,6 @@ final class CameraStore: ObservableObject {
         let pipeline = self.pipeline
         camera.onVideoFrame = { @Sendable pb, t in pipeline.process(pb, time: t) }
         camera.onAudioSample = { @Sendable sb in pipeline.processAudio(sb) }
-        camera.onReconfigure = { @Sendable begin in if begin { pipeline.beginTransition() } else { pipeline.endTransition() } }
         detector.onResult = { [weak self] r in self?.composition.ingest(r) }
         composition.onCropChange = { [weak self] c in self?.pipeline.state.update { $0.aiCrop = c } }
         composition.onStartTracking = { @Sendable r in detector.startTracking(r) }
@@ -85,7 +84,6 @@ final class CameraStore: ObservableObject {
         self.settings = settings
         composition.autoZoom = settings.aiAutoZoom
         settings.$aiAutoZoom.sink { [weak self] v in self?.composition.autoZoom = v }.store(in: &bag)
-        settings.$photoMP.sink { [weak self] v in self?.camera.setPhotoTier(v) }.store(in: &bag)
         camera.start(mode: captureMode)
         motion.start()
     }
