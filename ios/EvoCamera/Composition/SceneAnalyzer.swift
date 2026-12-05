@@ -120,14 +120,12 @@ enum SceneAnalyzer {
         }
         let spread = (ws > 0 ? vr / ws : 0.17).squareRoot()
         let focus = max(0, min(1, (0.38 - spread) / 0.14))
-        let sorted = L.sorted()
 
         f.width = W; f.height = H
-        f.r = R; f.g = G; f.b = B; f.lum = L
+        f.r = R; f.g = G; f.b = B
         f.mean = CGFloat(mean); f.green = CGFloat(green); f.edge = CGFloat(edge); f.sky = CGFloat(sky)
         f.horizon = horizon; f.vlines = vlines; f.symmetry = CGFloat(sym); f.focus = CGFloat(focus)
         f.bx = CGFloat(bx); f.by = CGFloat(by)
-        f.p5 = CGFloat(sorted[Int(Float(n) * 0.05)]); f.p95 = CGFloat(sorted[min(n - 1, Int(Float(n) * 0.95))])
         return f
     }
 

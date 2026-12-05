@@ -27,12 +27,13 @@ ios/
 - 加新滤镜：`Filters/FilterParams.swift` 里 `FilterPreset.all` 加一行，`Localization/L10n.swift` 里加 `p1` 的中英文名。
 - 改构图规则：`Composition/CompositionPlanner.swift`（纯计算，跟网页版 app.js 的 autoVariants / scoreU 一一对应）。
 
-## 两个自动流程（GitHub Actions）
+## 自动流程（GitHub Actions）
 
 | 名字 | 什么时候跑 | 做什么 |
 |---|---|---|
 | iOS build check | 每次改了 `ios/` 自动跑 | 在云端苹果电脑上编译一遍，检查代码有没有错（不需要任何密钥） |
-| iOS TestFlight | 你手动点 | 打包、签名、上传到 TestFlight |
+| iOS TestFlight | 你手动点，或提交说明里带 `[testflight]` | 打包、签名、上传到 TestFlight，并让旧的测试版过期 |
+| iOS crash logs | 你手动点，或提交说明里带 `[crashlog]` | 从 App Store Connect 拉测试员上报的崩溃日志 |
 
 ---
 

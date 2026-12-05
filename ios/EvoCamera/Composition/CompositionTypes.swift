@@ -40,7 +40,6 @@ struct SceneFeatures {
     var r: [Float] = []
     var g: [Float] = []
     var b: [Float] = []
-    var lum: [Float] = []
     var mean: CGFloat = 0.5
     var green: CGFloat = 0
     var edge: CGFloat = 0
@@ -51,8 +50,6 @@ struct SceneFeatures {
     var focus: CGFloat = 0
     var bx: CGFloat = 0.5
     var by: CGFloat = 0.5
-    var p5: CGFloat = 0
-    var p95: CGFloat = 1
 }
 
 enum SceneKey: String, CaseIterable {

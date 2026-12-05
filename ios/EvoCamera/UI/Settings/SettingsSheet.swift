@@ -55,7 +55,6 @@ struct SettingsSheet: View {
                 } header: { Text(tr("sectApp")) }
 
                 Section {
-                    Text(store.camera.info).font(.system(size: 10, design: .monospaced)).foregroundStyle(p.muted)
                     if !store.camera.lastPhotoInfo.isEmpty {
                         Text(tr("lastPhotoRes") + " " + store.camera.lastPhotoInfo).font(.footnote).foregroundStyle(p.muted)
                     }

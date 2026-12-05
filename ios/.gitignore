@@ -3,3 +3,4 @@ EvoCamera/Info.plist
 build/
 DerivedData/
 *.xcuserstate
+__pycache__/

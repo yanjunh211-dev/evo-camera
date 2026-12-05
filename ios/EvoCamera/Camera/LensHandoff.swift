@@ -5,28 +5,17 @@ import QuartzCore
 /// 1. 新镜头先用旧镜头的曝光和白平衡（按光圈换算），不从全黑 / 偏色开始重新测光；接上后再交回自动。
 /// 2. 新镜头刚启动时可能先出几帧全黑的，这几帧不显示，屏幕停在旧镜头最后一帧。
 ///    只跳过真正全黑的帧：新旧镜头看到的范围不同（比如 0.5× 换 4×），亮度本来就会不一样，不能因此多等。
-/// 3. 记下这次换镜头每一步用了多久（设置里显示，方便看还卡不卡、卡在哪）。
 final class LensHandoff {
-    struct Timing {
-        /// 新镜头第一帧到达（ms，从开始换算起）
-        let firstFrameMs: Int
-        /// 新镜头画面真正显示出来（ms）
-        let shownMs: Int
-        /// 跳过的全黑帧数
-        let dropped: Int
-    }
     private struct Pending {
         let device: AVCaptureDevice
         let start: CFTimeInterval
         let refLuma: Float
-        var firstFrame: CFTimeInterval?
-        var dropped = 0
     }
     private let pending = Locked<Pending?>(nil)
     /// 最近一帧画面的平均亮度（0–1）
     private let lastLuma = Locked<Float>(0)
     /// 新镜头的画面显示出来了（相机线程回调）
-    var onSettled: ((AVCaptureDevice, Timing) -> Void)?
+    var onSettled: ((AVCaptureDevice) -> Void)?
 
     /// 新镜头启动时最多跳过这么久的黑帧
     private static let maxHold: CFTimeInterval = 0.3
@@ -51,24 +40,20 @@ final class LensHandoff {
         let source = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
         let now = CACurrentMediaTime()
         var show = true
-        var settled: (AVCaptureDevice, Timing)?
+        var settled: AVCaptureDevice?
         pending.update { pending in
             // 没在换镜头，或者是旧镜头还在路上的帧：照常显示
-            guard var p = pending, let source, source.uniqueID == p.device.uniqueID else { return }
-            if p.firstFrame == nil { p.firstFrame = now }
+            guard let p = pending, let source, source.uniqueID == p.device.uniqueID else { return }
             if luma < Self.blackLuma, p.refLuma > Self.blackLuma * 3, now - p.start < Self.maxHold {
-                p.dropped += 1
-                pending = p
                 show = false
                 return
             }
-            func ms(_ t: CFTimeInterval) -> Int { Int(((t - p.start) * 1000).rounded()) }
-            settled = (p.device, Timing(firstFrameMs: ms(p.firstFrame ?? now), shownMs: ms(now), dropped: p.dropped))
+            settled = p.device
             pending = nil
         }
         guard show else { return false }
         lastLuma.set(luma)
-        if let settled { onSettled?(settled.0, settled.1) }
+        if let settled { onSettled?(settled) }
         return true
     }
 
