@@ -3,22 +3,35 @@ import QuartzCore
 
 /// 换镜头时让新镜头的画面直接接上：
 /// 1. 新镜头先用旧镜头的曝光和白平衡（按光圈换算），不从全黑 / 偏色开始重新测光；接上后再交回自动。
-/// 2. 新镜头刚启动时可能先出几帧黑的，这几帧不显示，屏幕停在旧镜头最后一帧，直到新镜头出正常亮度的画面。
-/// 3. 记下这次换镜头用了多久（设置里显示，方便看还卡不卡）。
+/// 2. 新镜头刚启动时可能先出几帧全黑的，这几帧不显示，屏幕停在旧镜头最后一帧。
+///    只跳过真正全黑的帧：新旧镜头看到的范围不同（比如 0.5× 换 4×），亮度本来就会不一样，不能因此多等。
+/// 3. 记下这次换镜头每一步用了多久（设置里显示，方便看还卡不卡、卡在哪）。
 final class LensHandoff {
+    struct Timing {
+        /// 新镜头第一帧到达（ms，从开始换算起）
+        let firstFrameMs: Int
+        /// 新镜头画面真正显示出来（ms）
+        let shownMs: Int
+        /// 跳过的全黑帧数
+        let dropped: Int
+    }
     private struct Pending {
         let device: AVCaptureDevice
         let start: CFTimeInterval
         let refLuma: Float
+        var firstFrame: CFTimeInterval?
+        var dropped = 0
     }
     private let pending = Locked<Pending?>(nil)
     /// 最近一帧画面的平均亮度（0–1）
     private let lastLuma = Locked<Float>(0)
-    /// 新镜头出了第一帧正常画面（相机线程回调），ms：从开始换到这一帧用了多久
-    var onSettled: ((AVCaptureDevice, _ ms: Int) -> Void)?
+    /// 新镜头的画面显示出来了（相机线程回调）
+    var onSettled: ((AVCaptureDevice, Timing) -> Void)?
 
-    /// 新镜头启动时最多等这么久，过了就算偏暗也直接显示
-    private static let maxHold: CFTimeInterval = 0.5
+    /// 新镜头启动时最多跳过这么久的黑帧
+    private static let maxHold: CFTimeInterval = 0.3
+    /// 低于这个平均亮度算全黑
+    private static let blackLuma: Float = 0.03
 
     /// 开始换镜头之前调用（sessionQueue）
     func begin(from old: AVCaptureDevice, to new: AVCaptureDevice) {
@@ -35,18 +48,27 @@ final class LensHandoff {
     /// 相机线程：这一帧要不要显示
     func accept(_ pb: CVPixelBuffer, from connection: AVCaptureConnection) -> Bool {
         let luma = Self.meanLuma(pb)
-        guard let p = pending.get(),
-              let source = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device,
-              source.uniqueID == p.device.uniqueID else {
-            // 没在换镜头，或者是旧镜头还在路上的帧
-            lastLuma.set(luma)
-            return true
+        let source = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
+        let now = CACurrentMediaTime()
+        var show = true
+        var settled: (AVCaptureDevice, Timing)?
+        pending.update { pending in
+            // 没在换镜头，或者是旧镜头还在路上的帧：照常显示
+            guard var p = pending, let source, source.uniqueID == p.device.uniqueID else { return }
+            if p.firstFrame == nil { p.firstFrame = now }
+            if luma < Self.blackLuma, p.refLuma > Self.blackLuma * 3, now - p.start < Self.maxHold {
+                p.dropped += 1
+                pending = p
+                show = false
+                return
+            }
+            func ms(_ t: CFTimeInterval) -> Int { Int(((t - p.start) * 1000).rounded()) }
+            settled = (p.device, Timing(firstFrameMs: ms(p.firstFrame ?? now), shownMs: ms(now), dropped: p.dropped))
+            pending = nil
         }
-        let elapsed = CACurrentMediaTime() - p.start
-        if luma < p.refLuma * 0.5, elapsed < Self.maxHold { return false }
-        pending.set(nil)
+        guard show else { return false }
         lastLuma.set(luma)
-        onSettled?(p.device, Int((elapsed * 1000).rounded()))
+        if let settled { onSettled?(settled.0, settled.1) }
         return true
     }
 

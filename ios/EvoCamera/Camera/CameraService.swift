@@ -67,16 +67,18 @@ final class CameraService: NSObject, ObservableObject {
     private var userZoom: CGFloat = 1
     /// 换镜头时让新镜头画面直接接上（沿用曝光白平衡、不显示启动黑帧）
     private let handoff = LensHandoff()
-    /// 上次换镜头时摄像头重新配置用了多久（ms，设置里显示）
+    /// 上次换镜头：从哪颗到哪颗、摄像头重新配置用了多久（ms，设置里显示）
+    private var lastSwitchName = ""
     private var lastSwitchConfigMs = 0
 
     override init() {
         super.init()
-        handoff.onSettled = { [weak self] d, ms in
+        handoff.onSettled = { [weak self] d, t in
             self?.sessionQueue.async {
                 guard let self else { return }
                 LensHandoff.resumeAuto(d)
-                let desc = self.describe(d) + " · switch \(ms)ms (config \(self.lastSwitchConfigMs)ms)"
+                let desc = self.describe(d)
+                    + "\nswitch \(self.lastSwitchName): config \(self.lastSwitchConfigMs)ms · first frame \(t.firstFrameMs)ms · shown \(t.shownMs)ms · black \(t.dropped)"
                 DispatchQueue.main.async { self.info = desc }
             }
         }
@@ -121,8 +123,9 @@ final class CameraService: NSObject, ObservableObject {
     }
 
     /// 选 4:3 取景格式：先看系统允许拍的最高像素（不写死，新系统 / 新机型开放更高就自动用上），
-    /// 再优先能跑 60 帧的（取景更丝滑），最后选宽度接近 1920 的
-    private func pickPhotoFormat(_ d: AVCaptureDevice) -> AVCaptureDevice.Format? {
+    /// 再优先能跑 60 帧的（取景更丝滑），再尽量和 like（主摄的格式）一样大、一样编码
+    /// （换镜头时画面输出不用重新分配），最后选宽度接近 1920 的
+    private func pickPhotoFormat(_ d: AVCaptureDevice, like: AVCaptureDevice.Format? = nil) -> AVCaptureDevice.Format? {
         let candidates = d.formats.filter { f in
             let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let ratio = CGFloat(dim.width) / CGFloat(dim.height)
@@ -135,10 +138,17 @@ final class CameraService: NSObject, ObservableObject {
         }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int { f.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0 }
+        func matches(_ f: AVCaptureDevice.Format) -> Bool {
+            guard let like else { return false }
+            let a = CMVideoFormatDescriptionGetDimensions(f.formatDescription), b = CMVideoFormatDescriptionGetDimensions(like.formatDescription)
+            return a.width == b.width && a.height == b.height
+                && CMFormatDescriptionGetMediaSubType(f.formatDescription) == CMFormatDescriptionGetMediaSubType(like.formatDescription)
+        }
         return candidates.max { a, b in
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
             if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
             if supports60(a) != supports60(b) { return !supports60(a) }
+            if matches(a) != matches(b) { return !matches(a) }
             if is420f(a) != is420f(b) { return !is420f(a) }
             return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920)
         }
@@ -311,8 +321,8 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 给镜头设好取景格式（4:3、最高拍照像素）、P3 广色域和帧率：
     /// 能 60 帧就 60 帧（更丝滑），光线暗时允许降到 30 帧，保证曝光够
-    private func prepare(_ d: AVCaptureDevice) -> Bool {
-        guard let fmt = pickPhotoFormat(d), (try? d.lockForConfiguration()) != nil else { return false }
+    private func prepare(_ d: AVCaptureDevice, like: AVCaptureDevice.Format? = nil) -> Bool {
+        guard let fmt = pickPhotoFormat(d, like: like), (try? d.lockForConfiguration()) != nil else { return false }
         d.activeFormat = fmt
         if fmt.supportedColorSpaces.contains(.P3_D65) { d.activeColorSpace = .P3_D65 }
         let maxRate = fmt.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
@@ -334,7 +344,23 @@ final class CameraService: NSObject, ObservableObject {
     private func describe(_ d: AVCaptureDevice) -> String {
         let f = CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription)
         let p = photoOutput.maxPhotoDimensions
-        return "\(d.localizedName) · \(f.width)×\(f.height) · \(p.width)×\(p.height) (\(Int((Double(p.width) * Double(p.height) / 1_000_000).rounded()))MP)"
+        let line = "\(d.localizedName) · \(f.width)×\(f.height) · \(p.width)×\(p.height) (\(Int((Double(p.width) * Double(p.height) / 1_000_000).rounded()))MP)"
+        guard currentPosition == .back, let lenses = cachedLenses, !lenses.isEmpty else { return line }
+        // 诊断：每颗镜头准备好的取景格式（排查换镜头卡顿用）
+        let each = lenses.map { l -> String in
+            let fmt = l.device.activeFormat
+            let dim = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
+            let fps = Int((1 / l.device.activeVideoMinFrameDuration.seconds).rounded())
+            let mp = fmt.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0
+            let t = CMFormatDescriptionGetMediaSubType(fmt.formatDescription)
+            let cc = String(bytes: [24, 16, 8, 0].map { UInt8((t >> $0) & 0xFF) }, encoding: .ascii) ?? "?"
+            return "\(Self.zoomLabel(l.base))x \(dim.width)×\(dim.height)@\(fps) \(cc) \((mp + 500_000) / 1_000_000)MP"
+        }
+        return line + "\n" + each.joined(separator: " | ")
+    }
+
+    private static func zoomLabel(_ z: CGFloat) -> String {
+        z == z.rounded() ? "\(Int(z))" : String(format: "%.1f", Double(z))
     }
 
     // MARK: 后置物理镜头（提前准备好，换镜头只换输入）
@@ -364,15 +390,19 @@ final class CameraService: NSObject, ObservableObject {
         }
         teleX = (teleX * 10).rounded() / 10
         var out: [Lens] = []
-        for (type, base) in [(AVCaptureDevice.DeviceType.builtInUltraWideCamera, CGFloat(0.5)),
-                             (.builtInWideAngleCamera, 1), (.builtInTelephotoCamera, teleX)] {
+        // 主摄先准备，另外两颗尽量选和主摄一样的取景格式
+        var mainFormat: AVCaptureDevice.Format?
+        for (type, base) in [(AVCaptureDevice.DeviceType.builtInWideAngleCamera, CGFloat(1)),
+                             (.builtInUltraWideCamera, 0.5), (.builtInTelephotoCamera, teleX)] {
             guard base > 0, let d = AVCaptureDevice.default(type, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: d) else { continue }
-            _ = prepare(d)
+            _ = prepare(d, like: mainFormat)
+            if base == 1 { mainFormat = d.activeFormat }
             let is48 = d.activeFormat.supportedMaxPhotoDimensions.contains { Int($0.width) * Int($0.height) > 36_000_000 }
             out.append(Lens(device: d, base: base, input: input, is48: is48))
         }
         if out.contains(where: { $0.base == 1 }) == false { out = [] }
+        out.sort { $0.base < $1.base }
         cachedLenses = out
         return out
     }
@@ -397,6 +427,8 @@ final class CameraService: NSObject, ObservableObject {
             d.unlockForConfiguration()
         }
         handoff.begin(from: old.device, to: d)
+        let from = cachedLenses?.first { $0.input === old }.map { Self.zoomLabel($0.base) } ?? "?"
+        lastSwitchName = "\(from)x→\(Self.zoomLabel(lens.base))x"
         let t0 = CACurrentMediaTime()
         session.beginConfiguration()
         session.removeInput(old)
