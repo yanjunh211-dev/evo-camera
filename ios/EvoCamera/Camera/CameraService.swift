@@ -34,6 +34,8 @@ final class CameraService: NSObject, ObservableObject {
     /// 相机画面回调（在 videoQueue 上）
     var onVideoFrame: ((CVPixelBuffer, CMTime) -> Void)?
     var onAudioSample: ((CMSampleBuffer) -> Void)?
+    /// 重新配置相机（换镜头、前后切换、拍照/录像切换）开始和结束时调用，用来做模糊过渡
+    var onReconfigure: ((_ begin: Bool) -> Void)?
     let videoQueue = DispatchQueue(label: "evo.camera.video", qos: .userInteractive)
 
     private let sessionQueue = DispatchQueue(label: "evo.camera.session")
@@ -64,6 +66,9 @@ final class CameraService: NSObject, ObservableObject {
     static let maxUserZoom: CGFloat = 25
     /// 用户选的像素档位（sessionQueue 上读写）
     private var wantedTier = PhotoTier.defaultTier
+    /// 正在双指变焦 / 最近一次要的倍数（sessionQueue）
+    private var pinching = false
+    private var userZoom: CGFloat = 1
 
     // MARK: 启动
 
@@ -123,6 +128,9 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 在 sessionQueue 上调用
     private func configure(position: AVCaptureDevice.Position, mode: CaptureMode, zoom: CGFloat = 1) {
+        let animated = configured
+        if animated { onReconfigure?(true) }
+        defer { if animated { onReconfigure?(false) } }
         configureSession(position: position, mode: mode, zoom: zoom)
         // 方向和防抖要在配置提交之后再设：切换前后镜头时，新的画面连接要提交后才建立好，
         // 提前设会落空，前置画面就会是横的。
@@ -371,14 +379,28 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async { self.applyZoom(z, ramp: ramp) }
     }
 
+    /// 双指变焦开始 / 结束。捏的过程中尽量不换镜头（用数码放大顶着，避免一捏一卡），
+    /// 松手后再换到这个倍数该用的镜头；只有当前镜头够不着（比如往 0.5× 缩）才马上换。
+    func setPinching(_ on: Bool) {
+        sessionQueue.async {
+            self.pinching = on
+            if !on { self.applyZoom(self.userZoom, ramp: false) }
+        }
+    }
+
     private func applyZoom(_ z: CGFloat, ramp: Bool) {
         guard let d = device else { return }
         // 后置拍照用的是单个物理镜头：倍数跨过镜头分界（比如 0.5→1、2→5）就换镜头
+        userZoom = z
         if configured, mode == .photo, currentPosition == .back,
            let lens = lensFor(zoom: clamp(z, backLenses().ultra != nil ? 0.5 : 1, CameraService.maxUserZoom)),
            lens.device.uniqueID != d.uniqueID {
-            configure(position: .back, mode: .photo, zoom: z)
-            return
+            // 捏的过程中，当前镜头还能放大到这个倍数就先不换（数码放大），松手再换
+            let reachable = z * zoomScale >= d.minAvailableVideoZoomFactor
+            if !(pinching && reachable) {
+                configure(position: .back, mode: .photo, zoom: z)
+                return
+            }
         }
         let lo = d.minAvailableVideoZoomFactor
         let hi = min(d.maxAvailableVideoZoomFactor, CameraService.maxUserZoom * zoomScale)
