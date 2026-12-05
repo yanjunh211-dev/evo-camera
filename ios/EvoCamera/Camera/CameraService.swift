@@ -109,7 +109,8 @@ final class CameraService: NSObject, ObservableObject {
             let ratio = CGFloat(dim.width) / CGFloat(dim.height)
             return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440
                 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
-                && CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                && [kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+                    .contains(CMFormatDescriptionGetMediaSubType(f.formatDescription))
         }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int { f.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0 }
@@ -233,7 +234,7 @@ final class CameraService: NSObject, ObservableObject {
         self.currentPosition = position
         configured = true
         applyZoom(1, ramp: false)
-        let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · photo \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height)"
+        let desc = "\(d.localizedName) · \(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).width)×\(CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription).height) · 最高可拍 \(photoOutput.maxPhotoDimensions.width)×\(photoOutput.maxPhotoDimensions.height) (\(Int((Double(photoOutput.maxPhotoDimensions.width) * Double(photoOutput.maxPhotoDimensions.height) / 1_000_000).rounded()))MP)"
         DispatchQueue.main.async {
             self.position = position
             self.lensStops = stops
@@ -362,7 +363,8 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
             settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
-            settings.photoQualityPrioritization = .balanced
+            // 最高画质优先：系统只有在这一档才肯出最高像素（.speed 会降到 1200 万）
+            settings.photoQualityPrioritization = .quality
             if self.photoOutput.supportedFlashModes.contains(flash.avMode) { settings.flashMode = flash.avMode }
             let id = settings.uniqueID
             let delegate = PhotoDelegate { [weak self] result in
