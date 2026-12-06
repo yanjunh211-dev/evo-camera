@@ -99,6 +99,8 @@ final class CameraService: NSObject, ObservableObject {
                     if mode == .video { self.startAudio() }
                 }
                 if !self.session.isRunning { self.session.startRunning() }
+                // 前置镜头趁现在先准备好（建输入、设格式），翻转时只剩真正换镜头那一步
+                _ = self.unit(for: .front)
             }
         }
     }
@@ -205,8 +207,9 @@ final class CameraService: NSObject, ObservableObject {
         let oldDevice = videoInput?.device
         if let old = videoInput { session.removeInput(old); videoInput = nil }
         let lens = position == .back && maxRes ? backLenses().first { $0.base == 1 } : nil
-        guard let d = lens?.device ?? pickDevice(position) else { return }
-        guard let input = lens?.input ?? (try? AVCaptureDeviceInput(device: d)), session.canAddInput(input) else { return }
+        let unit = lens == nil ? unit(for: position) : nil
+        guard let d = lens?.device ?? unit?.device, let input = lens?.input ?? unit?.input,
+              session.canAddInput(input) else { return }
         // 新镜头刚启动的黑帧不显示，屏幕停在上一帧直到新画面接上
         if let oldDevice, oldDevice.uniqueID != d.uniqueID { handoff.begin(from: oldDevice, to: d, carry: false) }
 
@@ -221,7 +224,7 @@ final class CameraService: NSObject, ObservableObject {
         currentPosition = position
         usingLenses = lens != nil
 
-        if lens == nil, !prepare(d, smooth: position == .back) { session.sessionPreset = .photo }
+        if let unit, !unit.prepared { session.sessionPreset = .photo }
 
         if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
             // 直接用相机原生的 YUV 格式，省掉每帧转 BGRA 的开销（Core Image 和 Vision 都能直接读）
@@ -233,7 +236,7 @@ final class CameraService: NSObject, ObservableObject {
         if !session.outputs.contains(photoOutput), session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
         }
-        photoOutput.maxPhotoQualityPrioritization = .quality
+        if photoOutput.maxPhotoQualityPrioritization != .quality { photoOutput.maxPhotoQualityPrioritization = .quality }
         // 拍照分辨率：系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）
         updateMaxPhotoDimensions(for: d)
         // 方向、镜像跟这次配置一起提交，不再单独重新配置一次
@@ -263,11 +266,11 @@ final class CameraService: NSObject, ObservableObject {
                 let t = (tele / zoomScale * 10).rounded() / 10
                 if t > 2.4 {
                     stops.append(t)
-                    if Self.shoots48(.builtInTelephotoCamera) { stops.append(t * 2) }
+                    if teleShoots48 { stops.append(t * 2) }
                 }
             }
         }
-        let can48 = Self.shoots48(.builtInWideAngleCamera)
+        let can48 = mainShoots48
         // 最大倍数：48MP 模式看长焦镜头能放多大，否则看当前镜头
         let reach = usingLenses ? (backLenses().last.map { $0.device.maxAvailableVideoZoomFactor * $0.base } ?? 1)
             : d.maxAvailableVideoZoomFactor / zoomScale
@@ -291,9 +294,15 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             guard on != self.maxRes else { return }
             self.maxRes = on
+            // 用过单个物理镜头后，多摄虚拟镜头下面的镜头格式被改过，回去时重新准备一次
+            if !on { self.units[.back] = nil }
             if self.configured, self.currentPosition == .back { self.configure(position: .back, mode: self.mode) }
         }
     }
+
+    /// 主摄 / 长焦能不能拍 4800 万像素（只查一次）
+    private lazy var mainShoots48 = Self.shoots48(.builtInWideAngleCamera)
+    private lazy var teleShoots48 = Self.shoots48(.builtInTelephotoCamera)
 
     /// 某颗后置物理镜头能不能拍 4800 万像素
     private static func shoots48(_ type: AVCaptureDevice.DeviceType) -> Bool {
@@ -351,6 +360,24 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             self.configure(position: self.currentPosition == .back ? .front : .back, mode: self.mode)
         }
+    }
+
+    /// 前置 / 后置（多摄虚拟镜头）各一套：设备、输入、格式第一次用时就准备好（镜头没在用时设格式不影响取景），
+    /// 之后翻转前后摄像头直接拿来用，配置里只剩换输入这一步
+    private struct CameraUnit {
+        let device: AVCaptureDevice
+        let input: AVCaptureDeviceInput
+        /// 格式设好了（找不到合适格式时退回系统的拍照预设）
+        let prepared: Bool
+    }
+    private var units: [AVCaptureDevice.Position: CameraUnit] = [:]
+
+    private func unit(for position: AVCaptureDevice.Position) -> CameraUnit? {
+        if let u = units[position] { return u }
+        guard let d = pickDevice(position), let input = try? AVCaptureDeviceInput(device: d) else { return nil }
+        let u = CameraUnit(device: d, input: input, prepared: prepare(d, smooth: position == .back))
+        units[position] = u
+        return u
     }
 
     /// 给镜头设好取景格式（4:3、最高拍照像素）、P3 广色域和帧率：
