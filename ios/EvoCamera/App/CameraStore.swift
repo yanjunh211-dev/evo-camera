@@ -160,13 +160,16 @@ final class CameraStore: ObservableObject {
     func togglePanel(_ p: ToolPanel) { openPanel = openPanel == p ? .none : p }
 
     /// 点取景画面：先收起调节条；AI 构图开着就是点选主体，否则对焦
-    func tapViewfinder(at p: CGPoint) {
-        if openPanel != .none { openPanel = .none; return }
-        if composition.enabled { composition.tap(at: p); return }
+    /// 点取景框：关面板 / AI 构图选主体 / 对焦。返回 true 表示对焦了（界面显示对焦框）
+    @discardableResult
+    func tapViewfinder(at p: CGPoint) -> Bool {
+        if openPanel != .none { openPanel = .none; return false }
+        if composition.enabled { composition.tap(at: p); return false }
         // 显示坐标 → 整幅画面坐标
         let st = pipeline.state.get()
         let r = st.viewRect(frameAspect: pipeline.lastFrameAspect.get())
         camera.focus(at: CGPoint(x: r.minX + p.x * r.width, y: r.minY + p.y * r.height))
+        return true
     }
 
     // MARK: 快门

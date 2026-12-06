@@ -1,12 +1,19 @@
 import SwiftUI
 
-/// 取景区域：相机画面 + 网格 / 水平仪 + AI 构图动效 + 提示 + 镜头按钮
+/// 取景区域：相机画面 + 网格 / 水平仪 + AI 构图动效 + 提示 + 对焦框 + 变焦
 struct Viewfinder: View {
     @ObservedObject var store: CameraStore
     @ObservedObject private var camera: CameraService
     @ObservedObject private var motion: MotionManager
     @EnvironmentObject private var settings: AppSettings
     @State private var pinchBase: CGFloat?
+    /// 点按对焦的位置（点）；nil = 不显示对焦框
+    @State private var focusPoint: CGPoint?
+    @State private var focusID = 0
+    @State private var focusDimmed = false
+    /// 正在上下拖动调亮度：开始拖时的曝光补偿
+    @State private var evDragStart: Double?
+    @State private var focusTimer: Task<Void, Never>?
 
     init(store: CameraStore) {
         self.store = store
@@ -27,23 +34,40 @@ struct Viewfinder: View {
             .contentShape(Rectangle())
             .gesture(
                 SpatialTapGesture().onEnded { v in
-                    store.tapViewfinder(at: CGPoint(x: v.location.x / geo.size.width, y: v.location.y / geo.size.height))
+                    let p = CGPoint(x: v.location.x / geo.size.width, y: v.location.y / geo.size.height)
+                    if store.tapViewfinder(at: p) { showFocus(at: v.location) } else { hideFocus() }
                 }
             )
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { v in
                         let base = pinchBase ?? camera.zoom
-                        if pinchBase == nil { pinchBase = base; camera.setPinching(true) }
+                        if pinchBase == nil {
+                            pinchBase = base
+                            camera.setPinching(true)
+                            // 双指变焦时手指也会上下动，别当成调亮度
+                            if let s = evDragStart { store.ev = s; evDragStart = nil }
+                        }
                         camera.setZoom(base * v.magnification)
                     }
                     .onEnded { _ in pinchBase = nil; camera.setPinching(false) }
             )
+            .simultaneousGesture(exposureDrag)
+            .overlay {
+                if let p = focusPoint {
+                    FocusIndicator(point: p, ev: store.ev, adjusting: evDragStart != nil, dimmed: focusDimmed,
+                                   width: geo.size.width, color: settings.palette.accent)
+                        .id(focusID)
+                        .transition(.opacity)
+                }
+            }
             .overlay(alignment: .top) { hud }
             .overlay(alignment: .bottom) {
-                LensButtons(camera: camera, motion: motion)
+                ZoomControl(camera: camera, motion: motion, accent: settings.palette.accent)
                     .padding(.bottom, store.openPanel == .none ? 14 : 70)
             }
+            .onReceive(camera.focusReset) { _ in hideFocus() }
+            .onChange(of: camera.position) { _, _ in hideFocus() }
             .overlay {
                 if let n = store.countdown {
                     Text("\(n)").font(.system(size: 96, weight: .light)).foregroundStyle(.white)
@@ -66,6 +90,61 @@ struct Viewfinder: View {
         }
         .clipped()
         .background(Color.black)
+    }
+
+    // MARK: 对焦框 + 小太阳
+
+    /// 对焦框出来后，在取景框里上下拖：往上变亮、往下变暗（和工具栏的曝光补偿是同一个值）
+    private var exposureDrag: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { v in
+                guard focusPoint != nil, pinchBase == nil else { return }
+                if evDragStart == nil {
+                    guard abs(v.translation.height) > abs(v.translation.width) else { return }
+                    evDragStart = store.ev
+                    focusTimer?.cancel()
+                    focusDimmed = false
+                }
+                let ev = clamp((evDragStart ?? 0) - Double(v.translation.height / FocusIndicator.pointsPerEV), -2, 2)
+                let stepped = (ev * 10).rounded() / 10
+                if stepped != store.ev {
+                    if stepped == 0 || (stepped > 0) != (store.ev > 0) { Haptics.tap() }
+                    store.ev = stepped
+                }
+            }
+            .onEnded { _ in
+                guard evDragStart != nil else { return }
+                evDragStart = nil
+                scheduleFocusFade()
+            }
+    }
+
+    private func showFocus(at p: CGPoint) {
+        withAnimation(.easeOut(duration: 0.12)) {
+            focusPoint = p
+            focusID += 1
+            focusDimmed = false
+        }
+        scheduleFocusFade()
+    }
+
+    private func hideFocus() {
+        focusTimer?.cancel()
+        evDragStart = nil
+        withAnimation(.easeOut(duration: 0.2)) { focusPoint = nil }
+    }
+
+    /// 2 秒没动就变淡，再过一会儿收起（画面变化很大时系统也会让它收起，见 camera.focusReset）
+    private func scheduleFocusFade() {
+        focusTimer?.cancel()
+        focusTimer = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            focusDimmed = true
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) { focusPoint = nil }
+        }
     }
 
     @ViewBuilder private var hud: some View {
@@ -138,39 +217,5 @@ struct LevelIndicator: View {
         }
         .animation(.easeOut(duration: 0.12), value: tilt)
         .allowsHitTesting(false)
-    }
-}
-
-/// 镜头按钮：0.5 / 1 / 2 / 5，当前镜头显示实际倍数
-struct LensButtons: View {
-    @ObservedObject var camera: CameraService
-    @ObservedObject var motion: MotionManager
-
-    var body: some View {
-        let stops = camera.lensStops
-        let active = stops.last(where: { camera.zoom >= $0 - 0.05 }) ?? stops.first ?? 1
-        HStack(spacing: 6) {
-            ForEach(stops, id: \.self) { s in
-                let on = s == active
-                Button { Haptics.tap(); camera.setZoom(s, ramp: true) } label: {
-                    Text(on ? Self.fmt(camera.zoom) + "×" : Self.fmt(s))
-                        .font(.system(size: on ? 12 : 11, weight: .bold))
-                        .foregroundStyle(on ? Color(hex: 0x1F1E1B) : .white)
-                        .frame(minWidth: on ? 40 : 34, minHeight: 34)
-                        .padding(.horizontal, on ? 4 : 0)
-                        .background(on ? Color.white.opacity(0.9) : Color.black.opacity(0.25), in: Capsule())
-                        .rotatesWithDevice(motion)
-                }
-            }
-        }
-        .padding(4)
-        .background(Color(hex: 0x141412, opacity: 0.45), in: Capsule())
-        .opacity(stops.count > 1 ? 1 : 0)
-    }
-
-    static func fmt(_ z: CGFloat) -> String {
-        let v = (z * 10).rounded() / 10
-        if v < 1 { return String(format: ".%d", Int((v * 10).rounded())) }
-        return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
     }
 }

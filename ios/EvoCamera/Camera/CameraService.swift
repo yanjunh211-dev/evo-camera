@@ -15,6 +15,10 @@ final class CameraService: NSObject, ObservableObject {
     /// 镜头按钮（比如 0.5、1、2、5）
     @Published private(set) var lensStops: [CGFloat] = [1]
     @Published private(set) var hasFlash = false
+    /// 能变焦到的最大倍数（变焦转盘的刻度范围）
+    @Published private(set) var maxZoom: CGFloat = 1
+    /// 点按对焦被系统取消了（画面变化很大，回到自动对焦），界面收起对焦框
+    let focusReset = PassthroughSubject<Void, Never>()
     /// 上一张照片实际的像素（设置里显示，让用户知道系统真正给了多少）
     @Published private(set) var lastPhotoInfo = ""
     /// 这台手机的主摄能拍 4800 万像素（才显示 48MP 开关）
@@ -46,6 +50,9 @@ final class CameraService: NSObject, ObservableObject {
     private var portraitAngle: CGFloat = 90 { didSet { portraitAngleSnapshot.set(portraitAngle) } }
     /// 给相机线程读的副本
     private let portraitAngleSnapshot = Locked<CGFloat>(90)
+    /// 前 / 后摄像头各自竖屏要转的角度，开机时就问好。翻转前后摄像头时直接按对的角度配置，
+    /// 不会先按旧角度出几帧横着的画面、再重新配置一次转回来（那样会横一下、卡一下）
+    private let knownAngles = Locked<[AVCaptureDevice.Position: CGFloat]>([:])
     /// 用来问系统"竖屏界面下该转多少度"的隐形预览层和观察（主线程）
     weak var rotationHost: CALayer?
     private var rotationLayer: AVCaptureVideoPreviewLayer?
@@ -70,6 +77,10 @@ final class CameraService: NSObject, ObservableObject {
         super.init()
         handoff.onSettled = { [weak self] d in
             self?.sessionQueue.async { LensHandoff.resumeAuto(d) }
+        }
+        NotificationCenter.default.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil, queue: nil) { [weak self] note in
+            guard let d = note.object as? AVCaptureDevice else { return }
+            self?.sessionQueue.async { self?.resetFocus(d) }
         }
     }
 
@@ -129,6 +140,7 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 在 sessionQueue 上调用
     private func configure(position: AVCaptureDevice.Position, mode: CaptureMode) {
+        if let a = knownAngles.get()[position] { portraitAngle = a }
         configureSession(position: position, mode: mode)
         // 方向等在配置里已经设过；万一新连接要提交后才生效（前置曾出现过横的画面），这里再补一次。
         // 已经对了就什么都不改，不会多一次重新配置。
@@ -144,11 +156,19 @@ final class CameraService: NSObject, ObservableObject {
             layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
             rotationHost?.addSublayer(layer)
             rotationLayer = layer
+            // 顺便把前后两边的角度都问好，翻转时用
+            for pos in [AVCaptureDevice.Position.back, .front] {
+                guard let dev = pickDevice(pos) else { continue }
+                let a = AVCaptureDevice.RotationCoordinator(device: dev, previewLayer: layer).videoRotationAngleForHorizonLevelPreview
+                knownAngles.update { $0[pos] = a }
+            }
         }
         let coordinator = AVCaptureDevice.RotationCoordinator(device: d, previewLayer: rotationLayer)
         rotationCoordinator = coordinator
         rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] c, _ in
             let angle = c.videoRotationAngleForHorizonLevelPreview
+            let pos = d.position
+            self?.knownAngles.update { $0[pos] = angle }
             self?.sessionQueue.async {
                 guard let self, angle != self.portraitAngle else { return }
                 self.portraitAngle = angle
@@ -182,10 +202,13 @@ final class CameraService: NSObject, ObservableObject {
 
         // 48MP 模式下后置用单个物理镜头（换镜头见 switchLens），否则用多摄虚拟镜头（pickDevice）。
         // 先拿掉旧镜头，再去准备物理镜头，免得在虚拟镜头还开着时改它下面的镜头。
+        let oldDevice = videoInput?.device
         if let old = videoInput { session.removeInput(old); videoInput = nil }
         let lens = position == .back && maxRes ? backLenses().first { $0.base == 1 } : nil
         guard let d = lens?.device ?? pickDevice(position) else { return }
         guard let input = lens?.input ?? (try? AVCaptureDeviceInput(device: d)), session.canAddInput(input) else { return }
+        // 新镜头刚启动的黑帧不显示，屏幕停在上一帧直到新画面接上
+        if let oldDevice, oldDevice.uniqueID != d.uniqueID { handoff.begin(from: oldDevice, to: d, carry: false) }
 
         // 拍照和录像共用同一个 4:3 画面格式：录像时由画面流水线裁成 9:16。
         // 这样切换拍照 / 录像不用重新配置摄像头，不会卡。
@@ -245,6 +268,10 @@ final class CameraService: NSObject, ObservableObject {
             }
         }
         let can48 = Self.shoots48(.builtInWideAngleCamera)
+        // 最大倍数：48MP 模式看长焦镜头能放多大，否则看当前镜头
+        let reach = usingLenses ? (backLenses().last.map { $0.device.maxAvailableVideoZoomFactor * $0.base } ?? 1)
+            : d.maxAvailableVideoZoomFactor / zoomScale
+        let maxZ = min(CameraService.maxUserZoom, reach)
         let flash = d.hasFlash
         self.mode = mode
         configured = true
@@ -254,6 +281,7 @@ final class CameraService: NSObject, ObservableObject {
             self.lensStops = stops
             self.hasFlash = flash
             self.zoom = 1
+            self.maxZoom = maxZ
             self.maxResAvailable = can48
         }
     }
@@ -485,6 +513,19 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
 
+    /// 系统发现画面变化很大（点按对焦后转去拍别的了）：回到画面中心的连续自动对焦 / 测光
+    private func resetFocus(_ d: AVCaptureDevice) {
+        guard d.uniqueID == device?.uniqueID, (try? d.lockForConfiguration()) != nil else { return }
+        let center = CGPoint(x: 0.5, y: 0.5)
+        if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = center }
+        if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+        if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = center }
+        if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+        d.isSubjectAreaChangeMonitoringEnabled = false
+        d.unlockForConfiguration()
+        DispatchQueue.main.async { self.focusReset.send() }
+    }
+
     /// 曝光补偿（EV）
     func setExposureBias(_ ev: Double) {
         sessionQueue.async {
@@ -529,13 +570,17 @@ final class CameraService: NSObject, ObservableObject {
 extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === audioOutput { onAudioSample?(sampleBuffer); return }
-        // 保险：万一某次切换后画面连接没转成竖屏（前置曾出现过横的画面），马上补设一次
-        if connection.videoRotationAngle != portraitAngleSnapshot.get(), !orientationFixPending.get() {
-            orientationFixPending.set(true)
-            sessionQueue.async {
-                self.applyConnectionSettings()
-                self.orientationFixPending.set(false)
+        // 保险：万一某次切换后画面连接没转成竖屏，马上补设一次；转向不对的帧不显示（屏幕停在上一帧，不会横一下）
+        let wanted = portraitAngleSnapshot.get()
+        if connection.videoRotationAngle != wanted, connection.isVideoRotationAngleSupported(wanted) {
+            if !orientationFixPending.get() {
+                orientationFixPending.set(true)
+                sessionQueue.async {
+                    self.applyConnectionSettings()
+                    self.orientationFixPending.set(false)
+                }
             }
+            return
         }
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer), handoff.accept(pb, from: connection) else { return }
         onVideoFrame?(pb, CMSampleBufferGetPresentationTimeStamp(sampleBuffer))

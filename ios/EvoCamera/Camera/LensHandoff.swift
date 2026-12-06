@@ -22,9 +22,9 @@ final class LensHandoff {
     /// 低于这个平均亮度算全黑
     private static let blackLuma: Float = 0.03
 
-    /// 开始换镜头之前调用（sessionQueue）
-    func begin(from old: AVCaptureDevice, to new: AVCaptureDevice) {
-        Self.carrySettings(from: old, to: new)
+    /// 开始换镜头之前调用（sessionQueue）。carry：沿用旧镜头的曝光白平衡（前后摄像头互换时看的不是同一个场景，不沿用）
+    func begin(from old: AVCaptureDevice, to new: AVCaptureDevice, carry: Bool = true) {
+        if carry { Self.carrySettings(from: old, to: new) }
         pending.set(Pending(device: new, start: CACurrentMediaTime(), refLuma: lastLuma.get()))
     }
 
