@@ -63,8 +63,9 @@ struct Viewfinder: View {
             }
             .overlay(alignment: .top) { hud }
             .overlay(alignment: .bottom) {
-                ZoomControl(camera: camera, motion: motion, accent: settings.palette.accent)
-                    .padding(.bottom, store.openPanel == .none ? 14 : 70)
+                // 面板打开时整个往上让开面板
+                ZoomControl(camera: camera, motion: motion, width: geo.size.width, accent: settings.palette.accent)
+                    .padding(.bottom, store.openPanel == .none ? 0 : 56)
             }
             .onReceive(camera.focusReset) { _ in hideFocus() }
             .onChange(of: camera.position) { _, _ in hideFocus() }

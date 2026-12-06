@@ -59,6 +59,17 @@ final class CameraService: NSObject, ObservableObject {
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     static let maxUserZoom: CGFloat = 25
+    /// 后置主摄（1×）的等效焦距（毫米），变焦转盘上的数字从它算。
+    /// 按 4:3 画面的视角、对角线换算成 35mm 等效；支持的 iPhone 主摄只有 24 和 26 两种，取近的那个。
+    static let mainFocalLength: CGFloat = {
+        guard let d = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { return 24 }
+        let fov = d.formats.filter { f in
+            let s = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return abs(Int(s.width) * 3 - Int(s.height) * 4) <= 8
+        }.map { Double($0.videoFieldOfView) }.max() ?? 0
+        guard fov > 30, fov < 120 else { return 24 }
+        return 17.31 / tan(fov / 2 * .pi / 180) < 25 ? 24 : 26
+    }()
     /// 正在双指变焦 / 最近一次要的倍数（sessionQueue）
     private var pinching = false
     private var userZoom: CGFloat = 1
