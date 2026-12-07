@@ -244,6 +244,8 @@ final class CameraService: NSObject, ObservableObject {
     private func usePreset(_ d: AVCaptureDevice) {
         session.sessionPreset = mode == .video ? .high : .photo
         guard mode == .photo, (try? d.lockForConfiguration()) != nil else { return }
+        // 色域和平时一样用 P3（预设不会帮我们设），颜色才和不开实况时一致
+        if d.activeFormat.supportedColorSpaces.contains(.P3_D65), d.activeColorSpace != .P3_D65 { d.activeColorSpace = .P3_D65 }
         let thirty = CMTime(value: 1, timescale: 30)
         if d.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.maxFrameRate >= 29.9 }) {
             d.activeVideoMinFrameDuration = thirty
