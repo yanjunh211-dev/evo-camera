@@ -667,7 +667,9 @@ final class CameraService: NSObject, ObservableObject {
         guard let pf = photoFormat else { return nil }
         // 拍照：能 60 帧就 60 帧（更丝滑），光线暗时允许降到 30 帧，保证曝光够
         let maxRate = pf.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
-        return ModeFormat(format: pf, fastest: maxRate >= 60 ? 60 : 30, slowest: 30, photo: true)
+        // 用户 2026-12-07：不开实况时取景固定 60 帧（暗处也不降到 30；拍出来的照片曝光由拍照另算）
+        let rate = maxRate >= 60 ? 60 : 30
+        return ModeFormat(format: pf, fastest: rate, slowest: rate, photo: true)
     }
 
     /// 这颗镜头能录哪些格式（查一次记住）
@@ -803,7 +805,8 @@ final class CameraService: NSObject, ObservableObject {
     private func prepare(_ d: AVCaptureDevice, smooth: Bool = false, force: Bool = false) -> Bool {
         guard let fmt = pickPhotoFormat(d, smooth: smooth) else { return false }
         let maxRate = fmt.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
-        return setFormat(d, fmt, fastest: maxRate >= 60 ? 60 : 30, slowest: 30, force: force)
+        let rate = maxRate >= 60 ? 60 : 30
+        return setFormat(d, fmt, fastest: rate, slowest: rate, force: force)
     }
 
     /// 设格式、P3 和帧率范围。值没变就不碰（改格式摄像头要重新配置，画面会停一下），force 时一定重设
