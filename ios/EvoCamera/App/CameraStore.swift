@@ -12,8 +12,12 @@ struct CapturedItem: Identifiable {
     let videoURL: URL?
 }
 
-/// 工具栏点开的调节条
-enum ToolPanel: Equatable { case none, ev, wb, filter }
+/// 工具栏点开的调节条（曝光、白平衡、滤镜从取景下沿升起），和录像格式（取景右上角弹出）
+enum ToolPanel: Equatable {
+    case none, ev, wb, filter, videoFormat
+    /// 从取景下沿升起的那几种（变焦按钮要让开）
+    var fromBottom: Bool { self == .ev || self == .wb || self == .filter }
+}
 
 /// 把各模块串起来：相机硬件、渲染流水线、AI 构图、陀螺仪、存相册。界面只和它打交道。
 @MainActor
@@ -239,6 +243,7 @@ final class CameraStore: ObservableObject {
     // MARK: 录像
 
     private func startRecording() {
+        if openPanel == .videoFormat { openPanel = .none }
         // 竖拍：按选的录像格式（比如 4K 就是 2160×3840）
         let format = camera.videoFormat
         let size = format?.portraitSize ?? CGSize(width: 1080, height: 1920)

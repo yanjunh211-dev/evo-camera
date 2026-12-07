@@ -79,7 +79,7 @@ struct ToolPanelView: View {
         let p = settings.palette
         Group {
             switch store.openPanel {
-            case .none:
+            case .none, .videoFormat:
                 EmptyView()
             case .ev:
                 panel { slider(value: $store.ev, range: -2...2, step: 0.1, label: settings.tr("tlEv")) }

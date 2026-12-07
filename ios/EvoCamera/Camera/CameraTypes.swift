@@ -45,7 +45,8 @@ struct VideoFormat: Hashable, Identifiable {
 
     var id: String { "\(height)p\(fps)" }
     var width: Int { height * 16 / 9 }
-    var resolution: String { height >= 2160 ? "4K" : "\(height)p" }
+    /// 和系统相机一样：1080p 叫 HD
+    var resolution: String { height >= 2160 ? "4K" : "HD" }
     /// 竖拍视频的大小
     var portraitSize: CGSize { CGSize(width: height, height: width) }
 

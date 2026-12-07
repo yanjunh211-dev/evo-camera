@@ -26,6 +26,10 @@ struct CameraScreen: View {
                     .overlay(alignment: .bottom) {
                         ToolPanelView(store: store)
                     }
+                    .overlay(alignment: .topTrailing) {
+                        VideoFormatPanel(store: store)
+                            .animation(.easeOut(duration: 0.18), value: store.openPanel)
+                    }
                     .animation(.spring(response: 0.38, dampingFraction: 0.86), value: store.displayAspect)
                 Spacer(minLength: 0)
                 ToolBar(store: store, onImport: { showPicker = true })
@@ -69,12 +73,7 @@ struct TopBar: View {
             CaptureModeSwitch(mode: $store.captureMode)
             HStack(spacing: 6) {
                 Spacer()
-                if store.captureMode == .video, let current = camera.videoFormat, camera.videoOptions.count > 1 {
-                    VideoFormatMenu(current: current, options: camera.videoOptions) { settings.videoFormat = $0.id }
-                        .disabled(store.isRecording)
-                        .opacity(store.isRecording ? 0.5 : 1)
-                        .rotatesWithDevice(motion)
-                }
+                if store.captureMode == .video { VideoFormatBadge(store: store) }
                 if camera.hasFlash && store.captureMode == .photo {
                     Button { store.cycleFlash() } label: {
                         ZStack(alignment: .topTrailing) {
@@ -101,46 +100,6 @@ struct TopBar: View {
             }
             .padding(.horizontal, 10)
         }
-    }
-}
-
-/// 录像格式：右上角的小胶囊（比如"4K · 60"），点开列出这颗镜头能录的分辨率和帧率
-struct VideoFormatMenu: View {
-    let current: VideoFormat
-    let options: [VideoFormat]
-    let onSelect: (VideoFormat) -> Void
-    @EnvironmentObject private var settings: AppSettings
-
-    var body: some View {
-        let p = settings.palette
-        Menu {
-            Section(settings.tr("videoFormat")) {
-                ForEach(options) { f in
-                    Button { Haptics.tap(); onSelect(f) } label: {
-                        if f == current {
-                            Label("\(f.resolution) · \(f.fps) fps", systemImage: "checkmark")
-                        } else {
-                            Text("\(f.resolution) · \(f.fps) fps")
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Text(current.resolution)
-                Circle().fill(p.accent).frame(width: 3, height: 3)
-                Text("\(current.fps)")
-            }
-            .font(.system(size: 13, weight: .semibold).monospacedDigit())
-            .foregroundStyle(p.fg)
-            .padding(.horizontal, 11)
-            .frame(height: 28)
-            .background(p.surface, in: Capsule())
-            .overlay(Capsule().stroke(p.line, lineWidth: 1))
-            .frame(height: 44)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(settings.tr("videoFormat"))
     }
 }
 
