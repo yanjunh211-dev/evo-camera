@@ -111,6 +111,10 @@ final class CameraService: NSObject, ObservableObject {
     private var nativeFactors: [CGFloat] = [1]
     /// 换镜头时让新镜头画面直接接上（沿用曝光白平衡、不显示启动黑帧）
     private let handoff = LensHandoff()
+    /// 每颗镜头哪些格式能拍实况（开机试出来的，见 LiveFormats）
+    private var liveFormatCache: [String: Set<String>] = [:]
+    /// 切换时画面停了多久（隐藏诊断页用）
+    private let gapMeter = FrameGapMeter()
 
     override init() {
         super.init()
@@ -156,30 +160,57 @@ final class CameraService: NSObject, ObservableObject {
         return found.first
     }
 
-    /// 选 4:3 取景格式：先看系统允许拍的最高像素（不写死，新系统 / 新机型开放更高就自动用上），
-    /// 再优先能跑 60 帧的（取景更丝滑），最后选宽度接近 1920 的。
-    /// smooth：60 帧优先于最高像素（多摄虚拟镜头用）
-    private func pickPhotoFormat(_ d: AVCaptureDevice, smooth: Bool = false) -> AVCaptureDevice.Format? {
-        let candidates = d.formats.filter { f in
+    /// 能当拍照取景用的格式：4:3、够大、能跑 30 帧。
+    /// 不限像素编码：新机型的 4800 万像素拍照可能只挂在 10 位等格式上（取景输出统一转成 420f）
+    private func photoCandidates(_ d: AVCaptureDevice) -> [AVCaptureDevice.Format] {
+        d.formats.filter { f in
             let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let ratio = CGFloat(dim.width) / CGFloat(dim.height)
-            // 不限像素编码：新机型的 4800 万像素拍照可能只挂在 10 位等格式上（取景输出统一转成 420f）
             return abs(ratio - 4.0 / 3) < 0.01 && dim.width >= 1440
                 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
         }
+    }
+
+    /// 这颗镜头能拍实况的格式（开机试过才知道，没试过是 nil）
+    private func liveFormats(for d: AVCaptureDevice) -> Set<String>? {
+        if let c = liveFormatCache[d.uniqueID] { return c }
+        guard let saved = LiveFormats.load(for: d) else { return nil }
+        liveFormatCache[d.uniqueID] = saved
+        return saved
+    }
+
+    /// 选 4:3 取景格式。
+    /// smooth（后置多摄虚拟镜头，平时拍照、录像都用它）：
+    ///   1. 开了实况时，能拍实况的优先（不然实况拍不了）
+    ///   2. 能直接出用户选的录像格式的优先：拍照 ↔ 录像不用换传感器模式，切换不卡
+    ///   3. 能拍实况的优先（开关实况时不用换格式）
+    ///   4. 能跑 60 帧的（取景更丝滑）→ 拍照像素高的 → 8 位 YUV → 宽度接近 1920
+    /// 否则（前置、最高像素模式的单颗镜头）：拍照像素最高优先，再 60 帧、能出录像格式。
+    private func pickPhotoFormat(_ d: AVCaptureDevice, smooth: Bool = false) -> AVCaptureDevice.Format? {
+        let candidates = photoCandidates(d)
+        let liveSet = liveFormats(for: d)
+        func live(_ f: AVCaptureDevice.Format) -> Bool { liveSet?.contains(LiveFormats.signature(f)) ?? false }
         func is420f(_ f: AVCaptureDevice.Format) -> Bool {
             CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int { f.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0 }
         let video = resolvedVideo(videoOptions(of: d))
+        func records(_ f: AVCaptureDevice.Format) -> Bool { video.map { Self.format(f, canRecord: $0) } ?? false }
         return candidates.max { a, b in
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
-            if smooth, supports60(a) != supports60(b) { return !supports60(a) }
-            if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
-            if supports60(a) != supports60(b) { return !supports60(a) }
-            // 能直接出用户选的录像格式的优先：录像时就不用换格式，切换拍照 / 录像不卡
-            if let v = video, Self.format(a, canRecord: v) != Self.format(b, canRecord: v) { return !Self.format(a, canRecord: v) }
+            if smooth {
+                if livePhoto, live(a) != live(b) { return !live(a) }
+                if records(a) != records(b) { return !records(a) }
+                if live(a) != live(b) { return !live(a) }
+                if supports60(a) != supports60(b) { return !supports60(a) }
+                if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
+            } else {
+                if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
+                if supports60(a) != supports60(b) { return !supports60(a) }
+                if records(a) != records(b) { return !records(a) }
+                if live(a) != live(b) { return !live(a) }
+            }
             if is420f(a) != is420f(b) { return !is420f(a) }
             return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920)
         }
@@ -198,10 +229,29 @@ final class CameraService: NSObject, ObservableObject {
     private func configure(position: AVCaptureDevice.Position, mode: CaptureMode) {
         if let a = knownAngles.get()[position] { portraitAngle = a }
         configureSession(position: position, mode: mode)
+        // 第一次启动：相机还没开始取景，趁现在试出哪些格式能拍实况（设格式不会让画面停），再按结果重新选格式
+        if !session.isRunning, position == .back, !usingLenses, let d = device, liveFormats(for: d) == nil,
+           session.outputs.contains(photoOutput) {
+            probeLiveFormats(d)
+        }
         // 方向等在配置里已经设过；万一新连接要提交后才生效（前置曾出现过横的画面），这里再补一次。
         // 已经对了就什么都不改，不会多一次重新配置。
         applyConnectionSettings()
         if let d = device { DispatchQueue.main.async { self.watchRotation(for: d) } }
+    }
+
+    private func probeLiveFormats(_ d: AVCaptureDevice) {
+        let found = LiveFormats.probe(d, candidates: photoCandidates(d), output: photoOutput)
+        liveFormatCache[d.uniqueID] = found
+        // 一个都没试出来可能是这台手机 / 这个系统的时机问题：不记住，下次启动再试
+        if !found.isEmpty { LiveFormats.save(found, for: d) }
+        session.beginConfiguration()
+        if !applyModeFormat(d, smooth: true, force: true) { session.sessionPreset = mode == .video ? .high : .photo }
+        syncPhotoOutput(for: d)
+        session.commitConfiguration()
+        applyZoom(userZoom, ramp: false)
+        applyExposureBias(d)
+        applyWhiteBalance(d)
     }
 
     /// 主线程：为当前镜头建 RotationCoordinator，拿"竖屏界面下画面要转多少度"，变了就重新设置
@@ -374,14 +424,23 @@ final class CameraService: NSObject, ObservableObject {
     private func syncLivePhoto() {
         let supported = photoOutput.isLivePhotoCaptureSupported
         if photoOutput.isLivePhotoCaptureEnabled != supported { photoOutput.isLivePhotoCaptureEnabled = supported }
-        DispatchQueue.main.async { self.liveSupported = supported }
+        // 按钮按"这颗镜头能不能拍实况"显示：现在的格式不支持、但有别的格式支持时也显示，打开实况就换到那个格式
+        let other = currentPosition == .back && !usingLenses && device.flatMap { liveFormats(for: $0) }.map { !$0.isEmpty } == true
+        DispatchQueue.main.async { self.liveSupported = supported || other }
     }
 
     /// 实况开关：只记下来，画面不停。打开时要声音，没问过就问一次麦克风权限
     func setLivePhoto(_ on: Bool) {
         sessionQueue.async {
+            guard on != self.livePhoto else { return }
             self.livePhoto = on
-            if on, self.configured { self.ensureMic() }
+            guard self.configured else { return }
+            if on { self.ensureMic() }
+            // 现在的格式拍不了实况（比如为了录像格式选的那个）：换到能拍实况的格式，只有这种情况会停一下
+            if on, self.mode == .photo, !self.usingLenses, !self.photoOutput.isLivePhotoCaptureSupported,
+               let d = self.device, let f = self.pickPhotoFormat(d, smooth: self.currentPosition == .back), f != d.activeFormat {
+                self.reformat()
+            }
         }
     }
 
@@ -411,7 +470,7 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             guard self.configured, mode != self.mode else { self.mode = mode; return }
             self.mode = mode
-            self.applyFormatChange()
+            self.measuredFormatChange(mode == .video ? "photo→video" : "video→photo")
             if mode == .video { self.ensureMic() }
         }
     }
@@ -421,8 +480,16 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             self.preferredVideo = id
             self.publishVideoOptions()
-            if self.configured, self.mode == .video { self.applyFormatChange() }
+            if self.configured, self.mode == .video { self.measuredFormatChange("video format \(id)") }
         }
+    }
+
+    /// 换格式，同时记下换了什么、画面停了多久（隐藏诊断页用）
+    private func measuredFormatChange(_ what: String) {
+        let before = CameraDiagnostics.label(device)
+        gapMeter.mark()
+        applyFormatChange()
+        gapMeter.describe("\(what): \(before) → \(CameraDiagnostics.label(device))")
     }
 
     /// 模式或录像格式变了：要用（或正在用）单颗物理镜头就重新配置后置，否则镜头不换、只换格式
@@ -444,17 +511,22 @@ final class CameraService: NSObject, ObservableObject {
     /// 镜头不换，按现在的模式重新设格式（拍照 ↔ 录像、换录像格式）
     private func reformat() {
         guard let d = device, !usingLenses else { return }
-        // 格式没变时只改了帧率，不碰会话；拍照输出要接上 / 拿掉、或者格式设不了时才重新配置
-        let ok = applyModeFormat(d, smooth: currentPosition == .back, force: false)
-        if !ok || wantsPhotoOutput != session.outputs.contains(photoOutput) {
+        let target = modeFormat(d, smooth: currentPosition == .back)
+        let wantsPhoto = mode == .photo || (target?.photo ?? true)
+        if let t = target, t.format == d.activeFormat, wantsPhoto == session.outputs.contains(photoOutput) {
+            // 格式不变：只改帧率，不碰会话（不会停）
+            photoFormatActive = t.photo
+            _ = setFormat(d, t.format, fastest: t.fastest, slowest: t.slowest, force: false)
+            if wantsPhotoOutput { updateMaxPhotoDimensions(for: d) }
+        } else {
+            // 要换格式 / 接上或拿掉拍照输出：放在同一次配置里提交（实况开关跟着格式一起设），只停一次
             session.beginConfiguration()
+            let ok = applyModeFormat(d, smooth: currentPosition == .back, force: false)
             if !ok { session.sessionPreset = mode == .video ? .high : .photo }
             syncPhotoOutput(for: d)
             applyConnectionSettings()
             session.commitConfiguration()
             applyConnectionSettings()
-        } else if wantsPhotoOutput {
-            updateMaxPhotoDimensions(for: d)
         }
         // 换格式后倍数、曝光补偿、白平衡重新设一遍；不同格式能放大的倍数也不同
         applyZoom(userZoom, ramp: false)
@@ -468,20 +540,30 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 按现在的模式给（虚拟 / 前置）镜头设格式：拍照 4:3 最高像素，录像用选好的分辨率帧率。设不了返回 false
     private func applyModeFormat(_ d: AVCaptureDevice, smooth: Bool, force: Bool) -> Bool {
+        guard let t = modeFormat(d, smooth: smooth) else { photoFormatActive = true; return false }
+        photoFormatActive = t.photo
+        return setFormat(d, t.format, fastest: t.fastest, slowest: t.slowest, force: force)
+    }
+
+    /// 某个模式要用的格式和帧率范围；photo：是不是 4:3 拍照格式（拍照输出能一直接着）
+    private struct ModeFormat {
+        let format: AVCaptureDevice.Format
+        let fastest: Int
+        let slowest: Int
+        let photo: Bool
+    }
+
+    private func modeFormat(_ d: AVCaptureDevice, smooth: Bool) -> ModeFormat? {
         let photoFormat = pickPhotoFormat(d, smooth: smooth)
         if mode == .video, let v = resolvedVideo(videoOptions(of: d)) {
             // 录像固定帧率。拍照格式本身就能出这个录像格式时格式不换，只改帧率（不用重新配置，切换不卡）
-            if let pf = photoFormat, Self.format(pf, canRecord: v) {
-                photoFormatActive = true
-                return setFormat(d, pf, fastest: v.fps, slowest: v.fps, force: force)
-            }
-            if let f = Self.deviceFormat(for: v, on: d) {
-                photoFormatActive = false
-                return setFormat(d, f, fastest: v.fps, slowest: v.fps, force: force)
-            }
+            if let pf = photoFormat, Self.format(pf, canRecord: v) { return ModeFormat(format: pf, fastest: v.fps, slowest: v.fps, photo: true) }
+            if let f = Self.deviceFormat(for: v, on: d) { return ModeFormat(format: f, fastest: v.fps, slowest: v.fps, photo: false) }
         }
-        photoFormatActive = true
-        return prepare(d, smooth: smooth, force: force)
+        guard let pf = photoFormat else { return nil }
+        // 拍照：能 60 帧就 60 帧（更丝滑），光线暗时允许降到 30 帧，保证曝光够
+        let maxRate = pf.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
+        return ModeFormat(format: pf, fastest: maxRate >= 60 ? 60 : 30, slowest: 30, photo: true)
     }
 
     /// 这颗镜头能录哪些格式（查一次记住）
@@ -877,6 +959,34 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
 
+    // MARK: 诊断（设置里长按版本号，平时看不到）
+
+    /// 现在的镜头、格式、实况状态、上次切换停了多久、这颗镜头所有 4:3 格式（回调在主线程）
+    func diagnosticReport(_ done: @escaping (String) -> Void) {
+        sessionQueue.async {
+            var lines: [String] = []
+            let d = self.device
+            let type = d?.deviceType.rawValue.replacingOccurrences(of: "AVCaptureDeviceTypeBuiltIn", with: "") ?? "-"
+            lines.append("camera: \(type)\(self.usingLenses ? " (single lens)" : "") · \(self.mode == .video ? "video" : "photo") · now \(CameraDiagnostics.label(d))")
+            lines.append("live: supported \(self.photoOutput.isLivePhotoCaptureSupported) · enabled \(self.photoOutput.isLivePhotoCaptureEnabled) · setting \(self.livePhoto) · mic \(self.audioInput != nil)")
+            lines.append("last switch: \(self.gapMeter.summary)")
+            if let d {
+                let video = self.resolvedVideo(self.videoOptions(of: d))
+                lines.append("4:3 formats (size · max fps · photo · live · can record \(video?.id ?? "-")):")
+                let formats = self.photoCandidates(d).sorted { a, b in
+                    let sa = CMVideoFormatDescriptionGetDimensions(a.formatDescription), sb = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
+                    if sa.width != sb.width { return sa.width > sb.width }
+                    return (a.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0) > (b.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0)
+                }
+                lines += CameraDiagnostics.formatLines(formats, live: self.liveFormats(for: d),
+                                                       canRecord: { f in video.map { Self.format(f, canRecord: $0) } ?? false },
+                                                       active: d.activeFormat)
+            }
+            let text = lines.joined(separator: "\n")
+            DispatchQueue.main.async { done(text) }
+        }
+    }
+
     // MARK: 拍照
 
     /// 拍一张（竖屏、已镜像的高清原图）。live：拍成实况（另外录前后约 3 秒的短片）。
@@ -918,6 +1028,7 @@ final class CameraService: NSObject, ObservableObject {
 extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === audioOutput { onAudioSample?(sampleBuffer); return }
+        gapMeter.frame()
         // 保险：万一某次切换后画面连接没转成竖屏，马上补设一次；转向不对的帧不显示（屏幕停在上一帧，不会横一下）
         let wanted = portraitAngleSnapshot.get()
         if connection.videoRotationAngle != wanted, connection.isVideoRotationAngleSupported(wanted) {

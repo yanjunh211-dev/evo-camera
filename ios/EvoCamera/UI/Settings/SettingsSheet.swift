@@ -5,6 +5,8 @@ struct SettingsSheet: View {
     @ObservedObject var store: CameraStore
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
+    /// 长按版本号弹出的相机诊断
+    @State private var diagnostics: String?
 
     var body: some View {
         let p = settings.palette, tr = settings.tr
@@ -60,11 +62,16 @@ struct SettingsSheet: View {
                     }
                     Text("Evo Camera \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                         .font(.footnote).foregroundStyle(p.muted)
+                        // 长按版本号：相机诊断（排查用，平时看不到）
+                        .onLongPressGesture { store.camera.diagnosticReport { diagnostics = $0 } }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(p.bg)
             .tint(p.accent)
+            .sheet(item: Binding(get: { diagnostics.map(DiagnosticText.init) }, set: { diagnostics = $0?.text })) { d in
+                DiagnosticsView(text: d.text)
+            }
             .navigationTitle(tr("settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
