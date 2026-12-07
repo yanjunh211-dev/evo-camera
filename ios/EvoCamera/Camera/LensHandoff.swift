@@ -57,11 +57,12 @@ final class LensHandoff {
         return true
     }
 
-    /// 新镜头接上后交回自动曝光、自动白平衡（从刚才沿用的值开始调，不会忽明忽暗）
-    static func resumeAuto(_ d: AVCaptureDevice) {
+    /// 新镜头接上后交回自动曝光、自动白平衡（从刚才沿用的值开始调，不会忽明忽暗）。
+    /// whiteBalance = false：用户在用手动白平衡，白平衡不交回自动
+    static func resumeAuto(_ d: AVCaptureDevice, whiteBalance: Bool = true) {
         guard (try? d.lockForConfiguration()) != nil else { return }
         if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
-        if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { d.whiteBalanceMode = .continuousAutoWhiteBalance }
+        if whiteBalance, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { d.whiteBalanceMode = .continuousAutoWhiteBalance }
         d.unlockForConfiguration()
     }
 
@@ -91,17 +92,10 @@ final class LensHandoff {
 
         // 白平衡：先换算成色温 / 色调，再转成新镜头自己的增益（每颗传感器的增益不一样）
         if new.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
-            let tt = old.temperatureAndTintValues(for: clampedGains(old.deviceWhiteBalanceGains, max: old.maxWhiteBalanceGain))
-            let g = clampedGains(new.deviceWhiteBalanceGains(for: tt), max: new.maxWhiteBalanceGain)
-            new.setWhiteBalanceModeLocked(with: g, completionHandler: nil)
+            let tt = old.temperatureAndTintValues(for: old.clamped(old.deviceWhiteBalanceGains))
+            new.setWhiteBalanceModeLocked(with: new.clamped(new.deviceWhiteBalanceGains(for: tt)), completionHandler: nil)
         }
         if new.isFocusModeSupported(.continuousAutoFocus) { new.focusMode = .continuousAutoFocus }
-    }
-
-    /// 白平衡增益必须在 1…max 之间，超出系统会直接崩
-    private static func clampedGains(_ g: AVCaptureDevice.WhiteBalanceGains, max m: Float) -> AVCaptureDevice.WhiteBalanceGains {
-        func c(_ v: Float) -> Float { v.isFinite ? clamp(v, 1, m) : 1 }
-        return AVCaptureDevice.WhiteBalanceGains(redGain: c(g.redGain), greenGain: c(g.greenGain), blueGain: c(g.blueGain))
     }
 
     /// 画面平均亮度：在 Y 平面上均匀取 16×16 个点（很省，每帧都能算）
@@ -120,5 +114,14 @@ final class LensHandoff {
             for i in 0..<n { sum += Int(row[w * (2 * i + 1) / (2 * n)]) }
         }
         return Float(sum) / Float(n * n * 255)
+    }
+}
+
+extension AVCaptureDevice {
+    /// 白平衡增益必须在 1…最大值之间，超出系统会直接崩
+    func clamped(_ g: WhiteBalanceGains) -> WhiteBalanceGains {
+        let m = maxWhiteBalanceGain
+        func c(_ v: Float) -> Float { v.isFinite ? clamp(v, 1, m) : 1 }
+        return WhiteBalanceGains(redGain: c(g.redGain), greenGain: c(g.greenGain), blueGain: c(g.blueGain))
     }
 }

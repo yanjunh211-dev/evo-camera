@@ -13,7 +13,7 @@ final class FramePipeline {
     /// 当前整幅画面的宽高比（竖屏）
     let lastFrameAspect = Locked<CGFloat>(3.0 / 4)
 
-    /// 取景画面调色时的最大宽度（像素）
+    /// 不录像时取景画面调色的最大宽度（像素）。录像时按录像的输出大小（4K 就是全分辨率）
     static let previewWidth: CGFloat = 1600
 
     init(context: CIContext, preview: PreviewMetalView, detector: SubjectDetector) {
@@ -32,16 +32,21 @@ final class FramePipeline {
         detector.submit(pb, base: st.baseRect(frameAspect: aspect))
 
         // 先裁出要显示的区域（AI 放大时用的是原始高清像素，放大更清楚），
-        // 再缩到约 1600 宽做调色：画面越小调色越省电、越不容易掉帧
+        // 再缩到要用的大小做调色：平时约 1600 宽（画面越小越省电、越不容易掉帧），录像时就是录像的大小
+        let rec = recorder.get()
         let view = st.viewRect(frameAspect: aspect).ciRect(in: e)
-        let s = min(1, Self.previewWidth / view.width)
+        let s = min(1, (rec?.size.width ?? Self.previewWidth) / view.width)
         var img = src.cropped(to: view)
             .transformed(by: CGAffineTransform(translationX: -view.minX, y: -view.minY)
                 .concatenating(CGAffineTransform(scaleX: s, y: s)))
-        img = FilterEngine.apply(img, st.params, wb: st.wb, grainScale: img.extent.height / 1920)
+        img = FilterEngine.apply(img, st.params, grainScale: img.extent.height / 1920)
         img = FilterEngine.finish(img, st.params)
-        preview.display(img)
-        recorder.get()?.appendVideo(img, time: time, context: context)
+        // 录像时先写进视频，再把写好的这一帧拿来显示：滤镜只算一次（4K 时很重要），看到的就是录到的
+        if let rec, let written = rec.appendVideo(img, time: time, context: context) {
+            preview.display(rec.image(of: written))
+        } else {
+            preview.display(img)
+        }
     }
 
     func processAudio(_ sb: CMSampleBuffer) {

@@ -1,7 +1,7 @@
 import PhotosUI
 import SwiftUI
 
-/// 相机主界面：顶部（录像/拍照、闪光灯、自动拍）→ 取景 → 工具栏 → 快门栏
+/// 相机主界面：顶部（录像/拍照、闪光灯、自动拍、录像格式）→ 取景 → 工具栏 → 快门栏
 struct CameraScreen: View {
     @ObservedObject var store: CameraStore
     @EnvironmentObject private var settings: AppSettings
@@ -69,6 +69,12 @@ struct TopBar: View {
             CaptureModeSwitch(mode: $store.captureMode)
             HStack(spacing: 6) {
                 Spacer()
+                if store.captureMode == .video, let current = camera.videoFormat, camera.videoOptions.count > 1 {
+                    VideoFormatMenu(current: current, options: camera.videoOptions) { settings.videoFormat = $0.id }
+                        .disabled(store.isRecording)
+                        .opacity(store.isRecording ? 0.5 : 1)
+                        .rotatesWithDevice(motion)
+                }
                 if camera.hasFlash && store.captureMode == .photo {
                     Button { store.cycleFlash() } label: {
                         ZStack(alignment: .topTrailing) {
@@ -95,6 +101,46 @@ struct TopBar: View {
             }
             .padding(.horizontal, 10)
         }
+    }
+}
+
+/// 录像格式：右上角的小胶囊（比如"4K · 60"），点开列出这颗镜头能录的分辨率和帧率
+struct VideoFormatMenu: View {
+    let current: VideoFormat
+    let options: [VideoFormat]
+    let onSelect: (VideoFormat) -> Void
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        let p = settings.palette
+        Menu {
+            Section(settings.tr("videoFormat")) {
+                ForEach(options) { f in
+                    Button { Haptics.tap(); onSelect(f) } label: {
+                        if f == current {
+                            Label("\(f.resolution) · \(f.fps) fps", systemImage: "checkmark")
+                        } else {
+                            Text("\(f.resolution) · \(f.fps) fps")
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(current.resolution)
+                Circle().fill(p.accent).frame(width: 3, height: 3)
+                Text("\(current.fps)")
+            }
+            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+            .foregroundStyle(p.fg)
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background(p.surface, in: Capsule())
+            .overlay(Capsule().stroke(p.line, lineWidth: 1))
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(settings.tr("videoFormat"))
     }
 }
 

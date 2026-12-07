@@ -19,11 +19,11 @@ struct SettingsSheet: View {
                         .foregroundStyle(p.accent)
                 } header: { Text(tr("adjust")) }
 
-                if store.camera.maxResAvailable {
+                if CameraService.maxResAvailable {
                     Section {
                         Toggle(isOn: $settings.maxResolution) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(tr("optMaxRes"))
+                                Text(tr("optMaxRes") + " · \(CameraService.lensMaxMP)MP")
                                 Text(tr("optMaxResSub")).font(.footnote).foregroundStyle(p.muted)
                             }
                         }

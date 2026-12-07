@@ -24,10 +24,40 @@ enum FrameRatio: String, CaseIterable {
     }
 }
 
+/// 录像格式：分辨率 + 帧率。height 是横着的画面的高（1080 / 2160），也就是竖拍视频的宽
+struct VideoFormat: Hashable, Identifiable {
+    let height: Int
+    let fps: Int
+
+    /// 和系统相机设置里的选项一样；每台手机、每个镜头只显示它真正支持的
+    static let all: [VideoFormat] = [
+        VideoFormat(height: 1080, fps: 30), VideoFormat(height: 1080, fps: 60), VideoFormat(height: 1080, fps: 120),
+        VideoFormat(height: 2160, fps: 24), VideoFormat(height: 2160, fps: 30), VideoFormat(height: 2160, fps: 60),
+        VideoFormat(height: 2160, fps: 120),
+    ]
+
+    init(height: Int, fps: Int) { self.height = height; self.fps = fps }
+
+    init?(id: String) {
+        guard let f = Self.all.first(where: { $0.id == id }) else { return nil }
+        self = f
+    }
+
+    var id: String { "\(height)p\(fps)" }
+    var width: Int { height * 16 / 9 }
+    var resolution: String { height >= 2160 ? "4K" : "\(height)p" }
+    /// 竖拍视频的大小
+    var portraitSize: CGSize { CGSize(width: height, height: width) }
+
+    /// 默认用最高分辨率里 60 帧以内最高的。120 帧每一帧都要实时调色，容易掉帧，让用户自己选
+    static func best(of options: [VideoFormat]) -> VideoFormat? {
+        options.filter { $0.fps <= 60 }.max { ($0.height, $0.fps) < ($1.height, $1.fps) } ?? options.last
+    }
+}
+
 /// 相机画面渲染要用的全部设置（主线程写，相机线程读，用锁保护，每帧读一次快照）
 struct RenderState {
     var params = FilterParams.natural
-    var wb: Double = 0
     /// 显示比例（宽 / 高）
     var aspect: CGFloat = 3.0 / 4
     /// AI 自动放大的框（基础取景坐标）

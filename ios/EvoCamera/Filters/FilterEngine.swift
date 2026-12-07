@@ -5,11 +5,9 @@ import CoreImage
 enum FilterEngine {
 
     /// 调色（不含暗角，暗角要在裁剪后加，见 finish）
-    /// - wb: 工具栏"色温"滑块，叠加在参数色温上
     /// - grainScale: 颗粒大小随分辨率缩放（1 ≈ 1920 高）
-    static func apply(_ input: CIImage, _ p: FilterParams, wb: Double = 0, grainScale: CGFloat = 1) -> CIImage {
-        let temp = p.temp + wb
-        if p.isNeutral && abs(wb) < 0.001 { return input }
+    static func apply(_ input: CIImage, _ p: FilterParams, grainScale: CGFloat = 1) -> CIImage {
+        if p.isNeutral { return input }
         let extent = input.extent
         var c = input
 
@@ -17,9 +15,9 @@ enum FilterEngine {
             c = c.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: p.exposure])
         }
         // 色温 / 色调：和网页版一样直接加偏移（暖 = 红 + 蓝 -）
-        if abs(temp) > 0.001 || abs(p.tint) > 0.001 {
+        if abs(p.temp) > 0.001 || abs(p.tint) > 0.001 {
             c = c.applyingFilter("CIColorMatrix", parameters: [
-                "inputBiasVector": CIVector(x: temp * 0.08, y: p.tint * 0.05, z: -temp * 0.08, w: 0),
+                "inputBiasVector": CIVector(x: p.temp * 0.08, y: p.tint * 0.05, z: -p.temp * 0.08, w: 0),
             ])
         }
         // 高光 / 阴影 / 对比 / 褪色：合成一条明暗曲线

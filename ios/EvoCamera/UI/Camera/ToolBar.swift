@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 取景下方的工具：构图 / 曝光 / 色温 / 画幅 / 定时 / 导入
+/// 取景下方的工具：构图 / 曝光 / 白平衡 / 画幅 / 定时 / 导入
 struct ToolBar: View {
     @ObservedObject var store: CameraStore
     @ObservedObject private var camera: CameraService
@@ -23,7 +23,8 @@ struct ToolBar: View {
                 tool("icon-framing", tr("tlMode"), value: store.aiOn ? tr("on") : nil, active: store.aiOn) { store.toggleAI() }
             }
             tool("icon-ev", tr("tlEv"), value: Self.signed(store.ev), active: store.openPanel == .ev) { store.togglePanel(.ev) }
-            tool("icon-wb", tr("tlWb"), value: Self.signed(store.wb), active: store.openPanel == .wb) { store.togglePanel(.wb) }
+            tool("icon-wb", tr("tlWb"), value: store.whiteBalance.map { "\(Int($0))K" },
+                 active: store.openPanel == .wb || store.whiteBalance != nil) { store.togglePanel(.wb) }
             if photo {
                 tool("icon-ratio", tr("tlRatio"), value: store.ratio.rawValue, active: false) { store.cycleRatio() }
                 tool("icon-timer", tr("tlTimer"), value: store.timer > 0 ? "\(store.timer)s" : nil, active: store.timer > 0) { store.cycleTimer() }
@@ -69,7 +70,7 @@ struct ToolBar: View {
     }
 }
 
-/// 浮在取景下沿的调节条：曝光、色温滑块，滤镜条
+/// 浮在取景下沿的调节条：曝光滑块、白平衡（自动 / 手动色温），滤镜条
 struct ToolPanelView: View {
     @ObservedObject var store: CameraStore
     @EnvironmentObject private var settings: AppSettings
@@ -83,7 +84,7 @@ struct ToolPanelView: View {
             case .ev:
                 panel { slider(value: $store.ev, range: -2...2, step: 0.1, label: settings.tr("tlEv")) }
             case .wb:
-                panel { slider(value: $store.wb, range: -1...1, step: 0.05, label: settings.tr("tlWb")) }
+                panel { whiteBalanceRow }
             case .filter:
                 panel { FilterStrip(store: store) }
             }
@@ -99,6 +100,33 @@ struct ToolPanelView: View {
             .background(settings.palette.surface.opacity(0.94), in: UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14))
             .shadow(color: .black.opacity(0.08), radius: 6, y: -2)
             .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// 白平衡：自动按钮 + 色温滑杆（往左偏冷、往右偏暖，一拖就变成手动）
+    private var whiteBalanceRow: some View {
+        let p = settings.palette
+        let auto = store.whiteBalance == nil
+        let kelvin = store.whiteBalance ?? store.autoKelvin
+        return HStack(spacing: 10) {
+            Button { store.whiteBalance = nil } label: {
+                Text(settings.tr("wbAuto"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .foregroundStyle(auto ? Color.white : p.accent)
+                    .background(auto ? p.accent : p.accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            HStack(spacing: 6) {
+                Circle().fill(Color(hex: 0x7FA6DD)).frame(width: 7, height: 7)
+                Slider(value: Binding(get: { kelvin }, set: { store.whiteBalance = $0 }), in: CameraStore.kelvinRange, step: 100)
+                Circle().fill(Color(hex: 0xEFAE55)).frame(width: 7, height: 7)
+            }
+            .frame(maxWidth: 320)
+            Text("\(Int(kelvin))K")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(auto ? p.muted : p.fg)
+                .frame(width: 48)
+        }
     }
 
     private func slider(value: Binding<Double>, range: ClosedRange<Double>, step: Double, label: String) -> some View {

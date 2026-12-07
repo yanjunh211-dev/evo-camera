@@ -33,7 +33,11 @@ final class CameraStore: ObservableObject {
     @Published var timer: Int = 0
     @Published var ratio: FrameRatio = .r3x4 { didSet { pushRenderState() } }
     @Published var ev: Double = 0 { didSet { camera.setExposureBias(ev) } }
-    @Published var wb: Double = 0 { didSet { pushRenderState() } }
+    /// 手动白平衡色温（K），nil = 自动
+    @Published var whiteBalance: Double? { didSet { camera.setWhiteBalance(whiteBalance) } }
+    /// 自动白平衡现在大约是多少 K（白平衡滑杆从这里开始）
+    @Published private(set) var autoKelvin: Double = 5500
+    static let kelvinRange: ClosedRange<Double> = 2500...8000
     @Published var params = FilterParams.natural { didSet { pushRenderState() } }
     @Published var presetIndex = 0
     /// 打开相机默认不开 AI 构图（用户 2026-12-01 的要求），点工具栏"构图"开关
@@ -86,6 +90,8 @@ final class CameraStore: ObservableObject {
         settings.$aiAutoZoom.sink { [weak self] v in self?.composition.autoZoom = v }.store(in: &bag)
         camera.setMaxResolution(settings.maxResolution)
         settings.$maxResolution.dropFirst().sink { [weak self] v in self?.camera.setMaxResolution(v) }.store(in: &bag)
+        camera.setVideoFormat(settings.videoFormat)
+        settings.$videoFormat.dropFirst().sink { [weak self] v in self?.camera.setVideoFormat(v) }.store(in: &bag)
         camera.start(mode: captureMode)
         motion.start()
     }
@@ -101,8 +107,8 @@ final class CameraStore: ObservableObject {
     var aiAvailable: Bool { captureMode == .photo && camera.position == .back }
 
     private func pushRenderState() {
-        let p = params, w = wb, a = displayAspect
-        pipeline.state.update { s in s.params = p; s.wb = w; s.aspect = a }
+        let p = params, a = displayAspect
+        pipeline.state.update { s in s.params = p; s.aspect = a }
     }
 
     private func syncAI() {
@@ -157,7 +163,15 @@ final class CameraStore: ObservableObject {
         camera.flip()
     }
 
-    func togglePanel(_ p: ToolPanel) { openPanel = openPanel == p ? .none : p }
+    func togglePanel(_ p: ToolPanel) {
+        openPanel = openPanel == p ? .none : p
+        // 打开白平衡时，滑杆停在自动白平衡现在的色温上，往哪边拖都是从当前画面开始变
+        if openPanel == .wb, whiteBalance == nil {
+            camera.currentKelvin { [weak self] k in
+                Task { @MainActor in self?.autoKelvin = clamp((k / 100).rounded() * 100, Self.kelvinRange.lowerBound, Self.kelvinRange.upperBound) }
+            }
+        }
+    }
 
     /// 点取景画面：先收起调节条；AI 构图开着就是点选主体，否则对焦
     /// 点取景框：关面板 / AI 构图选主体 / 对焦。返回 true 表示对焦了（界面显示对焦框）
@@ -225,11 +239,13 @@ final class CameraStore: ObservableObject {
     // MARK: 录像
 
     private func startRecording() {
-        // 录像画面是取景裁出来的 9:16，输出竖屏 1080×1920
-        let size = CGSize(width: 1080, height: (1080 / displayAspect).rounded())
+        // 竖拍：按选的录像格式（比如 4K 就是 2160×3840）
+        let format = camera.videoFormat
+        let size = format?.portraitSize ?? CGSize(width: 1080, height: 1920)
         let audio = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         do {
-            let r = try VideoRecorder(size: size, transform: motion.videoTransform(front: camera.position == .front), withAudio: audio)
+            let r = try VideoRecorder(size: size, fps: format?.fps ?? 30,
+                                      transform: motion.videoTransform(front: camera.position == .front), withAudio: audio)
             pipeline.recorder.set(r)
             isRecording = true
             recordSeconds = 0

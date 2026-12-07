@@ -21,8 +21,9 @@ final class CameraService: NSObject, ObservableObject {
     let focusReset = PassthroughSubject<Void, Never>()
     /// 上一张照片实际的像素（设置里显示，让用户知道系统真正给了多少）
     @Published private(set) var lastPhotoInfo = ""
-    /// 这台手机的主摄能拍 4800 万像素（才显示 48MP 开关）
-    @Published private(set) var maxResAvailable = false
+    /// 当前镜头能录的格式（录像右上角的选择），和正在用 / 要用的那个
+    @Published private(set) var videoOptions: [VideoFormat] = []
+    @Published private(set) var videoFormat: VideoFormat?
 
     let session = AVCaptureSession()
     /// 相机画面回调（在 videoQueue 上）
@@ -70,15 +71,36 @@ final class CameraService: NSObject, ObservableObject {
         guard fov > 30, fov < 120 else { return 24 }
         return 17.31 / tan(fov / 2 * .pi / 180) < 25 ? 24 : 26
     }()
+    /// 后置单颗镜头能拍的最高像素（百万，往下取整：4800 万像素传感器是 48）。
+    /// 比平时多摄虚拟镜头给的约 1200 万高，设置里才显示"最高像素"开关
+    static let lensMaxMP: Int = {
+        var best = 0
+        for type in [AVCaptureDevice.DeviceType.builtInUltraWideCamera, .builtInWideAngleCamera, .builtInTelephotoCamera] {
+            guard let d = AVCaptureDevice.default(type, for: .video, position: .back) else { continue }
+            for f in d.formats { for dim in f.supportedMaxPhotoDimensions { best = max(best, Int(dim.width) * Int(dim.height)) } }
+        }
+        return best / 1_000_000
+    }()
+    static var maxResAvailable: Bool { lensMaxMP > 16 }
     /// 正在双指变焦 / 最近一次要的倍数（sessionQueue）
     private var pinching = false
     private var userZoom: CGFloat = 1
-    /// 48MP 模式（用户在设置里开）：后置改用单个物理镜头，每颗都能拍 4800 万像素，
-    /// 但换镜头要关掉一颗、启动另一颗（停约 0.3 秒），而且 48MP 格式最高 30 帧。
-    /// 关着时用系统的多摄虚拟镜头：几颗镜头同时开着，换镜头、变焦完全不停，60 帧。
+    /// 最高像素模式（用户在设置里开，只在拍照时用）：后置改用单个物理镜头，每颗都拍它自己的最高像素（比如 4800 万），
+    /// 但换镜头要关掉一颗、启动另一颗（停约 0.3 秒），而且最高像素格式一般只有 30 帧。
+    /// 关着时（和录像时）用系统的多摄虚拟镜头：几颗镜头同时开着，换镜头、变焦完全不停，60 帧。
     private var maxRes = false
-    /// 后置现在是不是在用单个物理镜头（48MP 模式）
+    /// 后置现在是不是在用单个物理镜头（最高像素模式）
     private var usingLenses = false
+    /// 后置镜头的格式最后是谁设的。多摄虚拟镜头和单个物理镜头其实是同几颗镜头，
+    /// 一边改了格式，换到另一边时要重新设一次
+    private enum BackFormatOwner { case none, virtual, lenses }
+    private var backFormatOwner = BackFormatOwner.none
+    /// 用户选的录像格式（id，空 = 自动选最好的）/ 各镜头能录的格式（sessionQueue）
+    private var preferredVideo = ""
+    private var videoOptionCache: [String: [VideoFormat]] = [:]
+    /// 曝光补偿 / 手动白平衡色温（nil = 自动），换镜头后在新镜头上重新设（sessionQueue）
+    private var exposureBias: Float = 0
+    private var manualKelvin: Float?
     /// 能拍满像素的硬件倍数（镜头本身的倍数）；不在这些倍数上就是数码放大，拍 1200 万
     private var nativeFactors: [CGFloat] = [1]
     /// 换镜头时让新镜头画面直接接上（沿用曝光白平衡、不显示启动黑帧）
@@ -87,7 +109,11 @@ final class CameraService: NSObject, ObservableObject {
     override init() {
         super.init()
         handoff.onSettled = { [weak self] d in
-            self?.sessionQueue.async { LensHandoff.resumeAuto(d) }
+            self?.sessionQueue.async {
+                guard let self else { return }
+                LensHandoff.resumeAuto(d, whiteBalance: self.manualKelvin == nil)
+                self.applyWhiteBalance(d)
+            }
         }
         NotificationCenter.default.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil, queue: nil) { [weak self] note in
             guard let d = note.object as? AVCaptureDevice else { return }
@@ -212,20 +238,24 @@ final class CameraService: NSObject, ObservableObject {
     private func configureSession(position: AVCaptureDevice.Position, mode: CaptureMode) {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
+        self.mode = mode
 
-        // 48MP 模式下后置用单个物理镜头（换镜头见 switchLens），否则用多摄虚拟镜头（pickDevice）。
+        // 最高像素模式拍照时后置用单个物理镜头（换镜头见 switchLens），否则用多摄虚拟镜头（pickDevice）。
         // 先拿掉旧镜头，再去准备物理镜头，免得在虚拟镜头还开着时改它下面的镜头。
         let oldDevice = videoInput?.device
         if let old = videoInput { session.removeInput(old); videoInput = nil }
-        let lens = position == .back && maxRes ? backLenses().first { $0.base == 1 } : nil
+        let wantLenses = position == .back && maxRes && mode == .photo
+        if wantLenses, backFormatOwner == .virtual, let lenses = cachedLenses {
+            for l in lenses { prepare(l.device, force: true) }
+        }
+        let lens = wantLenses ? backLenses().first { $0.base == 1 } : nil
         let unit = lens == nil ? unit(for: position) : nil
         guard let d = lens?.device ?? unit?.device, let input = lens?.input ?? unit?.input,
               session.canAddInput(input) else { return }
         // 新镜头刚启动的黑帧不显示，屏幕停在上一帧直到新画面接上
         if let oldDevice, oldDevice.uniqueID != d.uniqueID { handoff.begin(from: oldDevice, to: d, carry: false) }
 
-        // 拍照和录像共用同一个 4:3 画面格式：录像时由画面流水线裁成 9:16。
-        // 这样切换拍照 / 录像不用重新配置摄像头，不会卡。
+        // 拍照用 4:3 最高像素格式，录像用选好的分辨率和帧率（16:9，竖着就是 9:16）
         session.sessionPreset = .inputPriority
         // 色域自己定（每颗镜头准备时设成 P3），换镜头时系统就不会再去改镜头的色域
         session.automaticallyConfiguresCaptureDeviceForWideColor = false
@@ -235,7 +265,13 @@ final class CameraService: NSObject, ObservableObject {
         currentPosition = position
         usingLenses = lens != nil
 
-        if let unit, !unit.prepared { session.sessionPreset = .photo }
+        if let unit {
+            let force = position == .back && backFormatOwner == .lenses
+            if !applyModeFormat(unit.device, smooth: position == .back, force: force) {
+                session.sessionPreset = mode == .video ? .high : .photo
+            }
+        }
+        if position == .back { backFormatOwner = usingLenses ? .lenses : .virtual }
 
         if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
             // 直接用相机原生的 YUV 格式，省掉每帧转 BGRA 的开销（Core Image 和 Vision 都能直接读）
@@ -244,12 +280,7 @@ final class CameraService: NSObject, ObservableObject {
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
         }
-        if !session.outputs.contains(photoOutput), session.canAddOutput(photoOutput) {
-            session.addOutput(photoOutput)
-        }
-        if photoOutput.maxPhotoQualityPrioritization != .quality { photoOutput.maxPhotoQualityPrioritization = .quality }
-        // 拍照分辨率：系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）
-        updateMaxPhotoDimensions(for: d)
+        syncPhotoOutput(for: d)
         // 方向、镜像跟这次配置一起提交，不再单独重新配置一次
         applyConnectionSettings()
 
@@ -281,38 +312,53 @@ final class CameraService: NSObject, ObservableObject {
                 }
             }
         }
-        let can48 = mainShoots48
-        // 最大倍数：48MP 模式看长焦镜头能放多大，否则看当前镜头
-        let reach = usingLenses ? (backLenses().last.map { $0.device.maxAvailableVideoZoomFactor * $0.base } ?? 1)
-            : d.maxAvailableVideoZoomFactor / zoomScale
-        let maxZ = min(CameraService.maxUserZoom, reach)
+        let maxZ = maxUserZoom(d)
         let flash = d.hasFlash
-        self.mode = mode
         configured = true
         applyZoom(1, ramp: false)
+        applyExposureBias(d)
+        applyWhiteBalance(d)
+        publishVideoOptions()
         DispatchQueue.main.async {
             self.position = position
             self.lensStops = stops
             self.hasFlash = flash
             self.zoom = 1
             self.maxZoom = maxZ
-            self.maxResAvailable = can48
         }
     }
 
-    /// 48MP 开关（设置里）。换了就重新配置后置镜头
+    /// 最大倍数：最高像素模式看长焦镜头能放多大，否则看当前镜头（录像格式不同，能放大的倍数也不同）
+    private func maxUserZoom(_ d: AVCaptureDevice) -> CGFloat {
+        let reach = usingLenses ? (backLenses().last.map { $0.device.maxAvailableVideoZoomFactor * $0.base } ?? 1)
+            : d.maxAvailableVideoZoomFactor / zoomScale
+        return min(CameraService.maxUserZoom, reach)
+    }
+
+    /// 拍照输出只在拍照模式接上：录像用的高帧率格式不一定能拍照，接着反而可能让配置失败
+    private func syncPhotoOutput(for d: AVCaptureDevice) {
+        let has = session.outputs.contains(photoOutput)
+        guard mode == .photo else {
+            if has { session.removeOutput(photoOutput) }
+            return
+        }
+        if !has, session.canAddOutput(photoOutput) { session.addOutput(photoOutput) }
+        if photoOutput.maxPhotoQualityPrioritization != .quality { photoOutput.maxPhotoQualityPrioritization = .quality }
+        // 拍照分辨率：系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）
+        updateMaxPhotoDimensions(for: d)
+    }
+
+    /// 最高像素开关（设置里，这台手机拍得比平时高才有）。拍照时换了就重新配置后置镜头
     func setMaxResolution(_ on: Bool) {
         sessionQueue.async {
+            let on = on && Self.maxResAvailable
             guard on != self.maxRes else { return }
             self.maxRes = on
-            // 用过单个物理镜头后，多摄虚拟镜头下面的镜头格式被改过，回去时重新准备一次
-            if !on { self.units[.back] = nil }
-            if self.configured, self.currentPosition == .back { self.configure(position: .back, mode: self.mode) }
+            if self.configured, self.currentPosition == .back, self.mode == .photo { self.configure(position: .back, mode: .photo) }
         }
     }
 
-    /// 主摄 / 长焦能不能拍 4800 万像素（只查一次）
-    private lazy var mainShoots48 = Self.shoots48(.builtInWideAngleCamera)
+    /// 长焦能不能拍 4800 万像素（只查一次，决定有没有长焦×2 这一档）
     private lazy var teleShoots48 = Self.shoots48(.builtInTelephotoCamera)
 
     /// 某颗后置物理镜头能不能拍 4800 万像素
@@ -322,14 +368,105 @@ final class CameraService: NSObject, ObservableObject {
         } ?? false
     }
 
-    /// 拍照 / 录像切换：画面不动（同一套摄像头设置），只开关麦克风。
+    /// 拍照 / 录像切换：镜头不换，只换格式（拍照 4:3 最高像素，录像按选的分辨率帧率），开关麦克风。
+    /// 最高像素模式拍照用的是单个物理镜头，录像要换回多摄虚拟镜头，这时重新配置一次。
     /// 麦克风放在单独的录音会话里，开关它不会打断取景画面。
     func switchMode(_ mode: CaptureMode) {
         sessionQueue.async {
-            guard self.configured, mode != self.mode else { return }
+            guard self.configured, mode != self.mode else { self.mode = mode; return }
             self.mode = mode
+            if self.maxRes, self.currentPosition == .back {
+                self.configure(position: .back, mode: mode)
+            } else {
+                self.reformat()
+            }
         }
         if mode == .video { startAudio() } else { stopAudio() }
+    }
+
+    /// 录像格式（录像右上角选的；空 = 自动选最好的）。录像模式下马上换
+    func setVideoFormat(_ id: String) {
+        sessionQueue.async {
+            self.preferredVideo = id
+            self.publishVideoOptions()
+            if self.configured, self.mode == .video { self.reformat() }
+        }
+    }
+
+    /// 镜头不换，按现在的模式重新设格式（拍照 ↔ 录像、换录像格式）
+    private func reformat() {
+        guard let d = device, !usingLenses else { return }
+        session.beginConfiguration()
+        if !applyModeFormat(d, smooth: currentPosition == .back, force: false) {
+            session.sessionPreset = mode == .video ? .high : .photo
+        }
+        syncPhotoOutput(for: d)
+        applyConnectionSettings()
+        session.commitConfiguration()
+        applyConnectionSettings()
+        // 换格式后倍数、曝光补偿、白平衡重新设一遍；不同格式能放大的倍数也不同
+        applyZoom(userZoom, ramp: false)
+        applyExposureBias(d)
+        applyWhiteBalance(d)
+        let maxZ = maxUserZoom(d)
+        DispatchQueue.main.async { self.maxZoom = maxZ }
+    }
+
+    // MARK: 格式
+
+    /// 按现在的模式给（虚拟 / 前置）镜头设格式：拍照 4:3 最高像素，录像用选好的分辨率帧率。设不了返回 false
+    private func applyModeFormat(_ d: AVCaptureDevice, smooth: Bool, force: Bool) -> Bool {
+        if mode == .video, let v = resolvedVideo(videoOptions(of: d)), let f = Self.deviceFormat(for: v, on: d) {
+            // 录像固定帧率
+            return setFormat(d, f, fastest: v.fps, slowest: v.fps, force: force)
+        }
+        return prepare(d, smooth: smooth, force: force)
+    }
+
+    /// 这颗镜头能录哪些格式（查一次记住）
+    private func videoOptions(of d: AVCaptureDevice) -> [VideoFormat] {
+        if let c = videoOptionCache[d.uniqueID] { return c }
+        let o = VideoFormat.all.filter { Self.deviceFormat(for: $0, on: d) != nil }
+        videoOptionCache[d.uniqueID] = o
+        return o
+    }
+
+    /// 用户选的格式；这颗镜头不支持就退到同分辨率里帧率最接近的，再不行用最好的
+    private func resolvedVideo(_ options: [VideoFormat]) -> VideoFormat? {
+        if let p = VideoFormat(id: preferredVideo) {
+            if options.contains(p) { return p }
+            if let same = options.filter({ $0.height == p.height && $0.fps <= p.fps }).max(by: { $0.fps < $1.fps }) { return same }
+        }
+        return VideoFormat.best(of: options)
+    }
+
+    /// 告诉界面当前镜头（前置 / 后置多摄）能录的格式和选中的那个
+    private func publishVideoOptions() {
+        let d = units[currentPosition]?.device ?? pickDevice(currentPosition)
+        let options = d.map { videoOptions(of: $0) } ?? []
+        let chosen = resolvedVideo(options)
+        DispatchQueue.main.async {
+            self.videoOptions = options
+            self.videoFormat = chosen
+        }
+    }
+
+    /// 镜头上对应某个录像格式的硬件格式：16:9、尺寸一样、能跑这个帧率。优先 8 位 YUV（取景输出就是它，不用转换）
+    private static func deviceFormat(for v: VideoFormat, on d: AVCaptureDevice) -> AVCaptureDevice.Format? {
+        let fps = Double(v.fps)
+        let fits = d.formats.filter { f in
+            let s = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return Int(s.width) == v.width && Int(s.height) == v.height
+                && f.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= fps + 0.01 && $0.maxFrameRate >= fps - 0.01 }
+        }
+        func rank(_ f: AVCaptureDevice.Format) -> Int {
+            switch CMFormatDescriptionGetMediaSubType(f.formatDescription) {
+            case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: return 2
+            case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: return 1
+            default: return 0
+            }
+        }
+        return fits.max { rank($0) < rank($1) }
     }
 
     // MARK: 录音（单独的会话，录像模式才开，拍照模式不弹麦克风权限）
@@ -373,34 +510,47 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
 
-    /// 前置 / 后置（多摄虚拟镜头）各一套：设备、输入、格式第一次用时就准备好（镜头没在用时设格式不影响取景），
+    /// 前置 / 后置（多摄虚拟镜头）各一套：设备、输入、拍照格式第一次用时就准备好（镜头没在用时设格式不影响取景），
     /// 之后翻转前后摄像头直接拿来用，配置里只剩换输入这一步
     private struct CameraUnit {
         let device: AVCaptureDevice
         let input: AVCaptureDeviceInput
-        /// 格式设好了（找不到合适格式时退回系统的拍照预设）
-        let prepared: Bool
     }
     private var units: [AVCaptureDevice.Position: CameraUnit] = [:]
 
     private func unit(for position: AVCaptureDevice.Position) -> CameraUnit? {
         if let u = units[position] { return u }
         guard let d = pickDevice(position), let input = try? AVCaptureDeviceInput(device: d) else { return nil }
-        let u = CameraUnit(device: d, input: input, prepared: prepare(d, smooth: position == .back))
+        prepare(d, smooth: position == .back)
+        let u = CameraUnit(device: d, input: input)
         units[position] = u
         return u
     }
 
-    /// 给镜头设好取景格式（4:3、最高拍照像素）、P3 广色域和帧率：
+    /// 给镜头设好拍照格式（4:3、最高拍照像素）、P3 广色域和帧率：
     /// 能 60 帧就 60 帧（更丝滑），光线暗时允许降到 30 帧，保证曝光够
-    private func prepare(_ d: AVCaptureDevice, smooth: Bool = false) -> Bool {
-        guard let fmt = pickPhotoFormat(d, smooth: smooth), (try? d.lockForConfiguration()) != nil else { return false }
-        d.activeFormat = fmt
-        if fmt.supportedColorSpaces.contains(.P3_D65) { d.activeColorSpace = .P3_D65 }
+    @discardableResult
+    private func prepare(_ d: AVCaptureDevice, smooth: Bool = false, force: Bool = false) -> Bool {
+        guard let fmt = pickPhotoFormat(d, smooth: smooth) else { return false }
         let maxRate = fmt.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
-        d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: maxRate >= 60 ? 60 : 30)
-        d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
-        d.unlockForConfiguration()
+        return setFormat(d, fmt, fastest: maxRate >= 60 ? 60 : 30, slowest: 30, force: force)
+    }
+
+    /// 设格式、P3 和帧率范围。值没变就不碰（改格式摄像头要重新配置，画面会停一下），force 时一定重设
+    private func setFormat(_ d: AVCaptureDevice, _ fmt: AVCaptureDevice.Format, fastest: Int, slowest: Int, force: Bool) -> Bool {
+        guard (try? d.lockForConfiguration()) != nil else { return false }
+        defer { d.unlockForConfiguration() }
+        if force || d.activeFormat != fmt { d.activeFormat = fmt }
+        if fmt.supportedColorSpaces.contains(.P3_D65), d.activeColorSpace != .P3_D65 { d.activeColorSpace = .P3_D65 }
+        let minD = CMTime(value: 1, timescale: CMTimeScale(fastest)), maxD = CMTime(value: 1, timescale: CMTimeScale(slowest))
+        // 一直保持 最短 ≤ 最长：要变慢（比如 24 帧）先放宽最长，再改最短
+        if minD > d.activeVideoMaxFrameDuration {
+            d.activeVideoMaxFrameDuration = maxD
+            d.activeVideoMinFrameDuration = minD
+        } else {
+            if force || d.activeVideoMinFrameDuration != minD { d.activeVideoMinFrameDuration = minD }
+            if force || d.activeVideoMaxFrameDuration != maxD { d.activeVideoMaxFrameDuration = maxD }
+        }
         return true
     }
 
@@ -443,7 +593,7 @@ final class CameraService: NSObject, ObservableObject {
                              (.builtInWideAngleCamera, 1), (.builtInTelephotoCamera, teleX)] {
             guard base > 0, let d = AVCaptureDevice.default(type, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: d) else { continue }
-            _ = prepare(d)
+            prepare(d)
             let is48 = d.activeFormat.supportedMaxPhotoDimensions.contains { Int($0.width) * Int($0.height) > 36_000_000 }
             out.append(Lens(device: d, base: base, input: input, is48: is48))
         }
@@ -567,10 +717,46 @@ final class CameraService: NSObject, ObservableObject {
     /// 曝光补偿（EV）
     func setExposureBias(_ ev: Double) {
         sessionQueue.async {
-            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
-            let v = clamp(Float(ev), d.minExposureTargetBias, d.maxExposureTargetBias)
-            d.setExposureTargetBias(v, completionHandler: nil)
-            d.unlockForConfiguration()
+            self.exposureBias = Float(ev)
+            if let d = self.device { self.applyExposureBias(d) }
+        }
+    }
+
+    private func applyExposureBias(_ d: AVCaptureDevice) {
+        guard (try? d.lockForConfiguration()) != nil else { return }
+        let v = clamp(exposureBias, d.minExposureTargetBias, d.maxExposureTargetBias)
+        if d.exposureTargetBias != v { d.setExposureTargetBias(v, completionHandler: nil) }
+        d.unlockForConfiguration()
+    }
+
+    // MARK: 白平衡
+
+    /// 手动白平衡：色温（K），nil = 自动
+    func setWhiteBalance(_ kelvin: Double?) {
+        sessionQueue.async {
+            self.manualKelvin = kelvin.map { Float($0) }
+            if let d = self.device { self.applyWhiteBalance(d) }
+        }
+    }
+
+    /// 自动白平衡现在估计的色温（打开白平衡滑杆时从这里开始），回调在主线程
+    func currentKelvin(_ done: @escaping (Double) -> Void) {
+        sessionQueue.async {
+            guard let d = self.device else { return }
+            let k = d.temperatureAndTintValues(for: d.clamped(d.deviceWhiteBalanceGains)).temperature
+            guard k.isFinite else { return }
+            DispatchQueue.main.async { done(Double(k)) }
+        }
+    }
+
+    private func applyWhiteBalance(_ d: AVCaptureDevice) {
+        guard (try? d.lockForConfiguration()) != nil else { return }
+        defer { d.unlockForConfiguration() }
+        if let k = manualKelvin, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+            let gains = d.deviceWhiteBalanceGains(for: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: k, tint: 0))
+            d.setWhiteBalanceModeLocked(with: d.clamped(gains), completionHandler: nil)
+        } else if d.whiteBalanceMode != .continuousAutoWhiteBalance, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+            d.whiteBalanceMode = .continuousAutoWhiteBalance
         }
     }
 

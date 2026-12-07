@@ -15,7 +15,7 @@ struct PhotoProcessor {
         let src = source.transformed(by: CGAffineTransform(translationX: -source.extent.minX, y: -source.extent.minY))
         let e = src.extent
         let view = state.viewRect(frameAspect: e.width / e.height).ciRect(in: e)
-        var img = FilterEngine.apply(src, state.params, wb: state.wb, grainScale: e.height / 1920)
+        var img = FilterEngine.apply(src, state.params, grainScale: e.height / 1920)
             .cropped(to: view)
             .transformed(by: CGAffineTransform(translationX: -view.minX, y: -view.minY))
         img = FilterEngine.finish(img, state.params)
