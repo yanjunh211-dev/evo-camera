@@ -244,11 +244,9 @@ final class CameraService: NSObject, ObservableObject {
         // 先拿掉旧镜头，再去准备物理镜头，免得在虚拟镜头还开着时改它下面的镜头。
         let oldDevice = videoInput?.device
         if let old = videoInput { session.removeInput(old); videoInput = nil }
-        let wantLenses = position == .back && maxRes && mode == .photo
-        if wantLenses, backFormatOwner == .virtual, let lenses = cachedLenses {
-            for l in lenses { prepare(l.device, force: true) }
-        }
-        let lens = wantLenses ? backLenses().first { $0.base == 1 } : nil
+        let wantLenses = position == .back && lensModeWanted(mode)
+        if wantLenses { prepareLenses(force: backFormatOwner == .virtual) }
+        let lens = wantLenses ? usableLenses.first { $0.base == 1 } : nil
         let unit = lens == nil ? unit(for: position) : nil
         guard let d = lens?.device ?? unit?.device, let input = lens?.input ?? unit?.input,
               session.canAddInput(input) else { return }
@@ -289,7 +287,7 @@ final class CameraService: NSObject, ObservableObject {
         nativeFactors = [1]
         var stops: [CGFloat] = [1]
         if usingLenses {
-            let lenses = backLenses()
+            let lenses = usableLenses
             if lenses.contains(where: { $0.base < 1 }) { stops.insert(0.5, at: 0) }
             stops.append(2)
             if let tele = lenses.first(where: { $0.base > 1.5 }) {
@@ -330,7 +328,7 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 最大倍数：最高像素模式看长焦镜头能放多大，否则看当前镜头（录像格式不同，能放大的倍数也不同）
     private func maxUserZoom(_ d: AVCaptureDevice) -> CGFloat {
-        let reach = usingLenses ? (backLenses().last.map { $0.device.maxAvailableVideoZoomFactor * $0.base } ?? 1)
+        let reach = usingLenses ? (usableLenses.last.map { $0.device.maxAvailableVideoZoomFactor * $0.base } ?? 1)
             : d.maxAvailableVideoZoomFactor / zoomScale
         return min(CameraService.maxUserZoom, reach)
     }
@@ -375,11 +373,7 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             guard self.configured, mode != self.mode else { self.mode = mode; return }
             self.mode = mode
-            if self.maxRes, self.currentPosition == .back {
-                self.configure(position: .back, mode: mode)
-            } else {
-                self.reformat()
-            }
+            self.applyFormatChange()
         }
         if mode == .video { startAudio() } else { stopAudio() }
     }
@@ -389,8 +383,24 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             self.preferredVideo = id
             self.publishVideoOptions()
-            if self.configured, self.mode == .video { self.reformat() }
+            if self.configured, self.mode == .video { self.applyFormatChange() }
         }
+    }
+
+    /// 模式或录像格式变了：要用（或正在用）单颗物理镜头就重新配置后置，否则镜头不换、只换格式
+    private func applyFormatChange() {
+        if currentPosition == .back, usingLenses || lensModeWanted(mode) {
+            configure(position: .back, mode: mode)
+        } else {
+            reformat()
+        }
+    }
+
+    /// 后置用单颗物理镜头的时候：拍照开了最高像素，或者录像选的格式只有单颗镜头才有（比如 4K 120 帧，多摄虚拟镜头不提供）
+    private func lensModeWanted(_ mode: CaptureMode) -> Bool {
+        if mode == .photo { return maxRes }
+        guard let v = resolvedVideo(backVideoOptions()) else { return false }
+        return !virtualVideoOptions().contains(v)
     }
 
     /// 镜头不换，按现在的模式重新设格式（拍照 ↔ 录像、换录像格式）
@@ -440,10 +450,22 @@ final class CameraService: NSObject, ObservableObject {
         return VideoFormat.best(of: options)
     }
 
-    /// 告诉界面当前镜头（前置 / 后置多摄）能录的格式和选中的那个
+    /// 后置多摄虚拟镜头能录的格式
+    private func virtualVideoOptions() -> [VideoFormat] {
+        (units[.back]?.device ?? pickDevice(.back)).map { videoOptions(of: $0) } ?? []
+    }
+
+    /// 后置能录的格式：多摄虚拟镜头的，加上只有主摄单独用时才有的（比如 120 帧）
+    private func backVideoOptions() -> [VideoFormat] {
+        let virtual = virtualVideoOptions()
+        let wide = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back).map { videoOptions(of: $0) } ?? []
+        return VideoFormat.all.filter { virtual.contains($0) || wide.contains($0) }
+    }
+
+    /// 告诉界面当前镜头（前置 / 后置）能录的格式和选中的那个
     private func publishVideoOptions() {
-        let d = units[currentPosition]?.device ?? pickDevice(currentPosition)
-        let options = d.map { videoOptions(of: $0) } ?? []
+        let options = currentPosition == .back ? backVideoOptions()
+            : ((units[.front]?.device ?? pickDevice(.front)).map { videoOptions(of: $0) } ?? [])
         let chosen = resolvedVideo(options)
         DispatchQueue.main.async {
             self.videoOptions = options
@@ -556,7 +578,7 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 拍照分辨率：这颗镜头系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）。没变就不改
     private func updateMaxPhotoDimensions(for d: AVCaptureDevice) {
-        guard let best = d.activeFormat.supportedMaxPhotoDimensions
+        guard session.outputs.contains(photoOutput), let best = d.activeFormat.supportedMaxPhotoDimensions
             .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) else { return }
         let cur = photoOutput.maxPhotoDimensions
         if best.width != cur.width || best.height != cur.height { photoOutput.maxPhotoDimensions = best }
@@ -575,6 +597,8 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
     private var cachedLenses: [Lens]?
+    /// 这个模式下能用的物理镜头（录像时，不支持选好的格式的镜头不用）
+    private var usableLenses: [Lens] = []
 
     /// 后置三颗镜头。第一次调用时把每颗的输入、取景格式、帧率都设好，之后换镜头不用再设
     private func backLenses() -> [Lens] {
@@ -603,8 +627,24 @@ final class CameraService: NSObject, ObservableObject {
     }
 
     /// 某个倍数该用哪颗镜头
+    /// 给几颗物理镜头设好这个模式要的格式（拍照：最高像素；录像：选好的格式），记下哪几颗能用
+    private func prepareLenses(force: Bool) {
+        let video = mode == .video ? resolvedVideo(backVideoOptions()) : nil
+        var usable: [Lens] = []
+        for l in backLenses() {
+            let ok: Bool
+            if let v = video {
+                ok = Self.deviceFormat(for: v, on: l.device).map { setFormat(l.device, $0, fastest: v.fps, slowest: v.fps, force: force) } ?? false
+            } else {
+                ok = prepare(l.device, force: force)
+            }
+            if ok { usable.append(l) }
+        }
+        usableLenses = usable.contains { $0.base == 1 } ? usable : []
+    }
+
     private func lensFor(zoom z: CGFloat) -> Lens? {
-        let l = backLenses()
+        let l = usableLenses
         if z < 0.95, let u = l.first(where: { $0.base < 1 }) { return u }
         if let t = l.first(where: { $0.base > 1.5 }), z >= t.base - 0.05 { return t }
         return l.first { $0.base == 1 }
