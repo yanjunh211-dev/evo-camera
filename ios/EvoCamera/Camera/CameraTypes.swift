@@ -50,9 +50,10 @@ struct VideoFormat: Hashable, Identifiable {
     /// 竖拍视频的大小
     var portraitSize: CGSize { CGSize(width: height, height: width) }
 
-    /// 默认用最高分辨率里 60 帧以内最高的。120 帧每一帧都要实时调色，容易掉帧，让用户自己选
+    /// 默认用最高分辨率、最高帧率（4K 120）
     static func best(of options: [VideoFormat]) -> VideoFormat? {
-        options.filter { $0.fps <= 60 }.max { ($0.height, $0.fps) < ($1.height, $1.fps) } ?? options.last
+        // 用户 2026-12-07：默认 4K 120（这颗镜头支持的最高分辨率、最高帧率）
+        options.max { ($0.height, $0.fps) < ($1.height, $1.fps) }
     }
 }
 

@@ -37,6 +37,12 @@ final class AppSettings: ObservableObject {
         // 用户 2026-12-05 决定：默认顺滑（多摄虚拟镜头），48MP 在设置里自己开
         maxResolution = defaults.object(forKey: Keys.maxRes) as? Bool ?? false
         videoFormat = defaults.string(forKey: Keys.videoFormat) ?? ""
+        // 默认改成 4K 120 时（2026-12-07）清掉以前选的一次，让大家都从新默认开始
+        if !defaults.bool(forKey: "evo.videoDefault4K120") {
+            defaults.set(true, forKey: "evo.videoDefault4K120")
+            videoFormat = ""
+            defaults.removeObject(forKey: Keys.videoFormat)
+        }
         defaults.removeObject(forKey: Keys.live)
     }
 
