@@ -96,6 +96,8 @@ final class CameraStore: ObservableObject {
         settings.$maxResolution.dropFirst().sink { [weak self] v in self?.camera.setMaxResolution(v) }.store(in: &bag)
         camera.setVideoFormat(settings.videoFormat)
         settings.$videoFormat.dropFirst().sink { [weak self] v in self?.camera.setVideoFormat(v) }.store(in: &bag)
+        camera.setLivePhoto(settings.livePhoto)
+        settings.$livePhoto.dropFirst().sink { [weak self] v in self?.camera.setLivePhoto(v) }.store(in: &bag)
         camera.start(mode: captureMode)
         motion.start()
     }
@@ -145,6 +147,12 @@ final class CameraStore: ObservableObject {
     func toggleAI() {
         aiOn.toggle()
         showToast(tr(aiOn ? "modeAuto" : "modeOffToast"))
+    }
+
+    func toggleLivePhoto() {
+        guard let settings else { return }
+        settings.livePhoto.toggle()
+        showToast(tr(settings.livePhoto ? "liveOn" : "liveOff"))
     }
 
     func cycleFlash() {
@@ -218,17 +226,29 @@ final class CameraStore: ObservableObject {
         Task { try? await Task.sleep(nanoseconds: 120_000_000); self.shutterBlink = false }
         let state = pipeline.state.get()
         let orientation = motion.photoOrientation(front: camera.position == .front)
-        let processor = self.processor
-        camera.capturePhoto(flash: flash) { @Sendable [weak self] result in
+        let processor = self.processor, context = self.context
+        let live = settings?.livePhoto == true && camera.liveSupported
+        camera.capturePhoto(flash: flash, live: live, taken: { @Sendable [weak self] in
+            Task { @MainActor in self?.isCapturing = false }
+        }) { @Sendable [weak self] result in
             switch result {
-            case .success(let img):
-                let out = processor.process(img, state: state, orientation: orientation)
+            case .success(let shot):
+                // 实况：照片和短片写上同一个配对编号，短片套上和照片一样的调色、裁剪
+                let liveID = shot.liveMovie == nil ? nil : UUID().uuidString
+                let out = processor.process(shot.image, state: state, orientation: orientation, liveIdentifier: liveID)
                 Task { @MainActor in
                     guard let self else { return }
-                    self.isCapturing = false
                     guard let out else { self.showToast(self.tr("saveFail")); return }
                     self.gallery.append(CapturedItem(image: out.preview, videoURL: nil))
-                    do { try await PhotoLibrary.savePhoto(out.data) } catch { self.showToast(self.tr("noPhotoPerm")) }
+                    do {
+                        if let movie = shot.liveMovie, let liveID,
+                           let motion = try? await LivePhotoMovie.make(from: movie, stillTime: shot.liveStillTime, identifier: liveID,
+                                                                       state: state, orientation: orientation, context: context) {
+                            try await PhotoLibrary.saveLivePhoto(photo: out.data, movie: motion)
+                        } else {
+                            try await PhotoLibrary.savePhoto(out.data)
+                        }
+                    } catch { self.showToast(self.tr("noPhotoPerm")) }
                 }
             case .failure:
                 Task { @MainActor in

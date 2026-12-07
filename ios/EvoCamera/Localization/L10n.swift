@@ -22,7 +22,7 @@ struct Tr {
         "timerOn": "Timer %ds", "timerOff": "Timer off",
         "autoShoot": "Shoot when framed", "autoOn": "Auto shoot on", "autoOff": "Auto shoot off",
         "modeAuto": "AI framing on", "modeOffToast": "AI framing off",
-        "tlMode": "Framing", "tlEv": "EV", "tlWb": "WB", "wbAuto": "Auto", "videoFormat": "Video format", "tlRatio": "Ratio", "tlTimer": "Timer", "tlImport": "Import",
+        "tlMode": "Framing", "tlEv": "EV", "tlWb": "WB", "wbAuto": "Auto", "videoFormat": "Video format", "live": "Live Photo", "liveOn": "Live Photo on", "liveOff": "Live Photo off", "tlRatio": "Ratio", "tlTimer": "Timer", "tlImport": "Import",
         "importing": "Processing photo…", "importFail": "Couldn’t open this photo", "noRecord": "Couldn’t start recording",
         "saveFail": "Couldn’t take the photo", "noPhotoPerm": "Allow Photos access in Settings to save", "savedToPhotos": "Saved to your Photos",
         // 调色
@@ -57,7 +57,7 @@ struct Tr {
         "timerOn": "定时 %d 秒", "timerOff": "定时：关",
         "autoShoot": "构图到位自动拍", "autoOn": "到位自动拍：开", "autoOff": "到位自动拍：关",
         "modeAuto": "AI 构图开", "modeOffToast": "AI 构图关",
-        "tlMode": "构图", "tlEv": "曝光", "tlWb": "白平衡", "wbAuto": "自动", "videoFormat": "录像格式", "tlRatio": "画幅", "tlTimer": "定时", "tlImport": "导入",
+        "tlMode": "构图", "tlEv": "曝光", "tlWb": "白平衡", "wbAuto": "自动", "videoFormat": "录像格式", "live": "实况", "liveOn": "实况 开", "liveOff": "实况 关", "tlRatio": "画幅", "tlTimer": "定时", "tlImport": "导入",
         "importing": "正在处理照片…", "importFail": "这张照片打不开", "noRecord": "录像启动失败",
         "saveFail": "拍照失败", "noPhotoPerm": "请在 设置 里允许访问照片，才能保存", "savedToPhotos": "已存到系统相册",
         "strength": "滤镜强度", "exposure": "曝光", "contrast": "对比", "saturation": "饱和",

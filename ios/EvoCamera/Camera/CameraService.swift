@@ -24,6 +24,8 @@ final class CameraService: NSObject, ObservableObject {
     /// 当前镜头能录的格式（录像右上角的选择），和正在用 / 要用的那个
     @Published private(set) var videoOptions: [VideoFormat] = []
     @Published private(set) var videoFormat: VideoFormat?
+    /// 现在的镜头和格式能拍实况照片（才显示实况开关）
+    @Published private(set) var liveSupported = false
 
     let session = AVCaptureSession()
     /// 相机画面回调（在 videoQueue 上）
@@ -101,6 +103,10 @@ final class CameraService: NSObject, ObservableObject {
     /// 曝光补偿 / 手动白平衡色温（nil = 自动），换镜头后在新镜头上重新设（sessionQueue）
     private var exposureBias: Float = 0
     private var manualKelvin: Float?
+    /// 镜头现在用的是拍照格式（4:3）。录像时能用拍照格式直接出就不换格式，拍照输出也一直接着，切换拍照 / 录像不卡
+    private var photoFormatActive = true
+    /// 用户开了实况（sessionQueue）
+    private var livePhoto = false
     /// 能拍满像素的硬件倍数（镜头本身的倍数）；不在这些倍数上就是数码放大，拍 1200 万
     private var nativeFactors: [CGFloat] = [1]
     /// 换镜头时让新镜头画面直接接上（沿用曝光白平衡、不显示启动黑帧）
@@ -167,14 +173,26 @@ final class CameraService: NSObject, ObservableObject {
         }
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int { f.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0 }
+        let video = resolvedVideo(videoOptions(of: d))
         return candidates.max { a, b in
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
             if smooth, supports60(a) != supports60(b) { return !supports60(a) }
             if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
             if supports60(a) != supports60(b) { return !supports60(a) }
+            // 能直接出用户选的录像格式的优先：录像时就不用换格式，切换拍照 / 录像不卡
+            if let v = video, Self.format(a, canRecord: v) != Self.format(b, canRecord: v) { return !Self.format(a, canRecord: v) }
             if is420f(a) != is420f(b) { return !is420f(a) }
             return abs(Int(da.width) - 1920) > abs(Int(db.width) - 1920)
         }
+    }
+
+    /// 4:3 的拍照格式能不能直接出这个录像格式：竖拍 9:16 是把 4:3 画面左右裁掉一点（横向用满传感器），
+    /// 所以画面宽度要不小于录像的长边，帧率也要够
+    private static func format(_ f: AVCaptureDevice.Format, canRecord v: VideoFormat) -> Bool {
+        let s = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+        let fps = Double(v.fps)
+        return Int(s.width) >= v.width
+            && f.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= fps + 0.01 && $0.maxFrameRate >= fps - 0.01 }
     }
 
     /// 在 sessionQueue 上调用
@@ -334,16 +352,40 @@ final class CameraService: NSObject, ObservableObject {
     }
 
     /// 拍照输出只在拍照模式接上：录像用的高帧率格式不一定能拍照，接着反而可能让配置失败
+    private var wantsPhotoOutput: Bool { mode == .photo || photoFormatActive }
+
     private func syncPhotoOutput(for d: AVCaptureDevice) {
         let has = session.outputs.contains(photoOutput)
-        guard mode == .photo else {
+        guard wantsPhotoOutput else {
             if has { session.removeOutput(photoOutput) }
+            DispatchQueue.main.async { self.liveSupported = false }
             return
         }
         if !has, session.canAddOutput(photoOutput) { session.addOutput(photoOutput) }
         if photoOutput.maxPhotoQualityPrioritization != .quality { photoOutput.maxPhotoQualityPrioritization = .quality }
         // 拍照分辨率：系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）
         updateMaxPhotoDimensions(for: d)
+        syncLivePhoto()
+    }
+
+    /// 实况：用户开了、而且现在的镜头和格式支持才打开（打开会让会话重新配置一次，所以只在开关时改）
+    private func syncLivePhoto() {
+        let supported = photoOutput.isLivePhotoCaptureSupported
+        let want = livePhoto && supported
+        if photoOutput.isLivePhotoCaptureEnabled != want { photoOutput.isLivePhotoCaptureEnabled = want }
+        DispatchQueue.main.async { self.liveSupported = supported }
+    }
+
+    /// 实况开关
+    func setLivePhoto(_ on: Bool) {
+        sessionQueue.async {
+            guard on != self.livePhoto else { return }
+            self.livePhoto = on
+            guard self.configured, self.session.outputs.contains(self.photoOutput) else { return }
+            self.session.beginConfiguration()
+            self.syncLivePhoto()
+            self.session.commitConfiguration()
+        }
     }
 
     /// 最高像素开关（设置里，这台手机拍得比平时高才有）。拍照时换了就重新配置后置镜头
@@ -406,14 +448,18 @@ final class CameraService: NSObject, ObservableObject {
     /// 镜头不换，按现在的模式重新设格式（拍照 ↔ 录像、换录像格式）
     private func reformat() {
         guard let d = device, !usingLenses else { return }
-        session.beginConfiguration()
-        if !applyModeFormat(d, smooth: currentPosition == .back, force: false) {
-            session.sessionPreset = mode == .video ? .high : .photo
+        // 格式没变时只改了帧率，不碰会话；拍照输出要接上 / 拿掉、或者格式设不了时才重新配置
+        let ok = applyModeFormat(d, smooth: currentPosition == .back, force: false)
+        if !ok || wantsPhotoOutput != session.outputs.contains(photoOutput) {
+            session.beginConfiguration()
+            if !ok { session.sessionPreset = mode == .video ? .high : .photo }
+            syncPhotoOutput(for: d)
+            applyConnectionSettings()
+            session.commitConfiguration()
+            applyConnectionSettings()
+        } else if wantsPhotoOutput {
+            updateMaxPhotoDimensions(for: d)
         }
-        syncPhotoOutput(for: d)
-        applyConnectionSettings()
-        session.commitConfiguration()
-        applyConnectionSettings()
         // 换格式后倍数、曝光补偿、白平衡重新设一遍；不同格式能放大的倍数也不同
         applyZoom(userZoom, ramp: false)
         applyExposureBias(d)
@@ -426,10 +472,19 @@ final class CameraService: NSObject, ObservableObject {
 
     /// 按现在的模式给（虚拟 / 前置）镜头设格式：拍照 4:3 最高像素，录像用选好的分辨率帧率。设不了返回 false
     private func applyModeFormat(_ d: AVCaptureDevice, smooth: Bool, force: Bool) -> Bool {
-        if mode == .video, let v = resolvedVideo(videoOptions(of: d)), let f = Self.deviceFormat(for: v, on: d) {
-            // 录像固定帧率
-            return setFormat(d, f, fastest: v.fps, slowest: v.fps, force: force)
+        let photoFormat = pickPhotoFormat(d, smooth: smooth)
+        if mode == .video, let v = resolvedVideo(videoOptions(of: d)) {
+            // 录像固定帧率。拍照格式本身就能出这个录像格式时格式不换，只改帧率（不用重新配置，切换不卡）
+            if let pf = photoFormat, Self.format(pf, canRecord: v) {
+                photoFormatActive = true
+                return setFormat(d, pf, fastest: v.fps, slowest: v.fps, force: force)
+            }
+            if let f = Self.deviceFormat(for: v, on: d) {
+                photoFormatActive = false
+                return setFormat(d, f, fastest: v.fps, slowest: v.fps, force: force)
+            }
         }
+        photoFormatActive = true
         return prepare(d, smooth: smooth, force: force)
     }
 
@@ -630,6 +685,7 @@ final class CameraService: NSObject, ObservableObject {
     /// 给几颗物理镜头设好这个模式要的格式（拍照：最高像素；录像：选好的格式），记下哪几颗能用
     private func prepareLenses(force: Bool) {
         let video = mode == .video ? resolvedVideo(backVideoOptions()) : nil
+        photoFormatActive = video == nil
         var usable: [Lens] = []
         for l in backLenses() {
             let ok: Bool
@@ -675,6 +731,7 @@ final class CameraService: NSObject, ObservableObject {
         device = d
         zoomScale = 1 / lens.base
         updateMaxPhotoDimensions(for: d)
+        if session.outputs.contains(photoOutput) { syncLivePhoto() }
         applyConnectionSettings()
         session.commitConfiguration()
         applyConnectionSettings()
@@ -802,8 +859,10 @@ final class CameraService: NSObject, ObservableObject {
 
     // MARK: 拍照
 
-    /// 拍一张（竖屏、已镜像的高清原图）
-    func capturePhoto(flash: FlashMode, completion: @escaping (Result<CIImage, Error>) -> Void) {
+    /// 拍一张（竖屏、已镜像的高清原图）。live：拍成实况（另外录前后约 3 秒的短片）。
+    /// taken：照片本身拍好了（实况的短片还要再录一会儿，这时已经可以拍下一张）
+    func capturePhoto(flash: FlashMode, live: Bool, taken: @escaping () -> Void,
+                      completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
         sessionQueue.async {
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
             // 镜头原生倍数（0.5×、1×、4×）拍满像素；数码放大（2×、8×）时拍 1200 万（和苹果相机一样，放大后满像素没意义还偏暗）
@@ -812,14 +871,19 @@ final class CameraService: NSObject, ObservableObject {
             let dims = self.device?.activeFormat.supportedMaxPhotoDimensions ?? []
             let twelve = dims.filter { Int($0.width) * Int($0.height) < 16_000_000 }.max { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }
             settings.maxPhotoDimensions = native ? self.photoOutput.maxPhotoDimensions : (twelve ?? self.photoOutput.maxPhotoDimensions)
+            // 实况：短片写到临时文件；实况照片最高按 1200 万像素拍（系统的实况不支持 4800 万）
+            if live, self.photoOutput.isLivePhotoCaptureEnabled {
+                settings.livePhotoMovieFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("evo-live-\(UUID().uuidString).mov")
+                if let twelve { settings.maxPhotoDimensions = twelve }
+            }
             // 最高画质优先：系统只有在这一档才肯出最高像素（.speed 会降到 1200 万）
             settings.photoQualityPrioritization = .quality
             if self.photoOutput.supportedFlashModes.contains(flash.avMode) { settings.flashMode = flash.avMode }
             let id = settings.uniqueID
-            let delegate = PhotoDelegate { [weak self] result in
+            let delegate = PhotoDelegate(taken: taken) { [weak self] result in
                 self?.sessionQueue.async { self?.photoDelegates[id] = nil }
-                if case .success(let img) = result {
-                    let w = Int(img.extent.width), h = Int(img.extent.height)
+                if case .success(let shot) = result {
+                    let w = Int(shot.image.extent.width), h = Int(shot.image.extent.height)
                     let mp = Int((Double(w * h) / 1_000_000).rounded())
                     DispatchQueue.main.async { self?.lastPhotoInfo = "\(w)×\(h) · \(mp)MP" }
                 }
@@ -851,16 +915,49 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
     }
 }
 
+/// 拍到的照片：高清原图，实况时还有那段短片和照片在短片里的时间点
+struct CapturedPhoto {
+    let image: CIImage
+    let liveMovie: URL?
+    let liveStillTime: CMTime
+}
+
+/// 一次拍照的回调：照片（和实况短片）都好了，在整次拍摄结束时一起交出去
 private final class PhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
-    private let done: (Result<CIImage, Error>) -> Void
-    init(done: @escaping (Result<CIImage, Error>) -> Void) { self.done = done }
+    private let taken: () -> Void
+    private let done: (Result<CapturedPhoto, Error>) -> Void
+    private var image: CIImage?
+    private var movie: URL?
+    private var stillTime = CMTime.zero
+    private var failure: Error?
+    init(taken: @escaping () -> Void, done: @escaping (Result<CapturedPhoto, Error>) -> Void) {
+        self.taken = taken
+        self.done = done
+    }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        if let error { done(.failure(error)); return }
+        taken()
+        if let error { failure = error; return }
         guard let data = photo.fileDataRepresentation(),
               let img = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
-            done(.failure(CameraService.CameraError.captureFailed)); return
+            failure = CameraService.CameraError.captureFailed; return
         }
-        done(.success(img))
+        image = img
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingLivePhotoToMovieFileAt outputFileURL: URL,
+                     duration: CMTime, photoDisplayTime: CMTime, resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        // 短片出错就只存照片
+        guard error == nil else { return }
+        movie = outputFileURL
+        stillTime = photoDisplayTime
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        if let image {
+            done(.success(CapturedPhoto(image: image, liveMovie: movie, liveStillTime: stillTime)))
+        } else {
+            done(.failure(failure ?? error ?? CameraService.CameraError.captureFailed))
+        }
     }
 }

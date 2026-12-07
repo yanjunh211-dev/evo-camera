@@ -1,7 +1,7 @@
 import PhotosUI
 import SwiftUI
 
-/// 相机主界面：顶部（录像/拍照、闪光灯、自动拍、录像格式）→ 取景 → 工具栏 → 快门栏
+/// 相机主界面：顶部（录像/拍照、实况、闪光灯、自动拍、录像格式）→ 取景 → 工具栏 → 快门栏
 struct CameraScreen: View {
     @ObservedObject var store: CameraStore
     @EnvironmentObject private var settings: AppSettings
@@ -74,6 +74,16 @@ struct TopBar: View {
             HStack(spacing: 6) {
                 Spacer()
                 if store.captureMode == .video { VideoFormatBadge(store: store) }
+                if store.captureMode == .photo && camera.liveSupported {
+                    Button { Haptics.tap(); store.toggleLivePhoto() } label: {
+                        Image(systemName: settings.livePhoto ? "livephoto" : "livephoto.slash")
+                            .font(.system(size: 19, weight: .regular))
+                            .foregroundStyle(settings.livePhoto ? p.accent : p.fg)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(tr("live"))
+                    .rotatesWithDevice(motion)
+                }
                 if camera.hasFlash && store.captureMode == .photo {
                     Button { store.cycleFlash() } label: {
                         ZStack(alignment: .topTrailing) {

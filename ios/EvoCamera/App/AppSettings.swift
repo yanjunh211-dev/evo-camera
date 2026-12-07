@@ -17,12 +17,14 @@ final class AppSettings: ObservableObject {
     @Published var aiAutoZoom: Bool { didSet { defaults.set(aiAutoZoom, forKey: Keys.autoZoom) } }
     /// 最高像素：拍照时后置改用单个物理镜头，拍这台手机的最高像素（换镜头会停一下）。默认关：用多摄虚拟镜头，换镜头、变焦完全不停
     @Published var maxResolution: Bool { didSet { defaults.set(maxResolution, forKey: Keys.maxRes) } }
+    /// 实况照片（拍照时闪光灯左边的开关）
+    @Published var livePhoto: Bool { didSet { defaults.set(livePhoto, forKey: Keys.live) } }
     /// 录像格式（比如 "2160p60"）。空 = 按手机自动选最好的
     @Published var videoFormat: String { didSet { defaults.set(videoFormat, forKey: Keys.videoFormat) } }
 
     private enum Keys {
         static let theme = "evo.theme", language = "evo.lang", grid = "evo.grid", level = "evo.level", autoZoom = "evo.autoZoom"
-        static let maxRes = "evo.maxRes", videoFormat = "evo.videoFormat"
+        static let maxRes = "evo.maxRes", videoFormat = "evo.videoFormat", live = "evo.livePhoto"
     }
 
     init() {
@@ -35,6 +37,7 @@ final class AppSettings: ObservableObject {
         // 用户 2026-12-05 决定：默认顺滑（多摄虚拟镜头），48MP 在设置里自己开
         maxResolution = defaults.object(forKey: Keys.maxRes) as? Bool ?? false
         videoFormat = defaults.string(forKey: Keys.videoFormat) ?? ""
+        livePhoto = defaults.object(forKey: Keys.live) as? Bool ?? false
     }
 
     var tr: Tr { Tr(language) }
