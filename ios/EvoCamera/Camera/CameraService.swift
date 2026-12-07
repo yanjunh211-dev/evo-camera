@@ -105,7 +105,7 @@ final class CameraService: NSObject, ObservableObject {
     private var manualKelvin: Float?
     /// 镜头现在用的是拍照格式（4:3）。录像时能用拍照格式直接出就不换格式，拍照输出也一直接着，切换拍照 / 录像不卡
     private var photoFormatActive = true
-    /// 用户开了实况（sessionQueue）
+    /// 用户开了实况（sessionQueue）。实况拍摄本身在镜头支持时一直开着，这个只决定要不要问麦克风权限
     private var livePhoto = false
     /// 能拍满像素的硬件倍数（镜头本身的倍数）；不在这些倍数上就是数码放大，拍 1200 万
     private var nativeFactors: [CGFloat] = [1]
@@ -137,13 +137,12 @@ final class CameraService: NSObject, ObservableObject {
             }
             guard granted else { return }
             sessionQueue.async {
-                if !self.configured {
-                    self.configure(position: .back, mode: mode)
-                    if mode == .video { self.startAudio() }
-                }
+                if !self.configured { self.configure(position: .back, mode: mode) }
                 if !self.session.isRunning { self.session.startRunning() }
                 // 前置镜头趁现在先准备好（建输入、设格式），翻转时只剩真正换镜头那一步
                 _ = self.unit(for: .front)
+                // 录像、实况要声音：摄像头权限之后再问麦克风
+                if self.mode == .video || self.livePhoto { self.ensureMic() }
             }
         }
     }
@@ -296,6 +295,8 @@ final class CameraService: NSObject, ObservableObject {
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
         }
+        // 已经有麦克风权限就趁这次配置接上（只接一次）
+        attachMic(inConfiguration: true)
         syncPhotoOutput(for: d)
         // 方向、镜像跟这次配置一起提交，不再单独重新配置一次
         applyConnectionSettings()
@@ -368,23 +369,19 @@ final class CameraService: NSObject, ObservableObject {
         syncLivePhoto()
     }
 
-    /// 实况：用户开了、而且现在的镜头和格式支持才打开（打开会让会话重新配置一次，所以只在开关时改）
+    /// 实况拍摄：镜头和格式支持就一直开着，只在配置时设（运行中打开 / 关掉要重新配置会话，画面会停一下）。
+    /// 拍不拍成实况由每次拍照决定（见 capturePhoto），用户开关实况不碰会话
     private func syncLivePhoto() {
         let supported = photoOutput.isLivePhotoCaptureSupported
-        let want = livePhoto && supported
-        if photoOutput.isLivePhotoCaptureEnabled != want { photoOutput.isLivePhotoCaptureEnabled = want }
+        if photoOutput.isLivePhotoCaptureEnabled != supported { photoOutput.isLivePhotoCaptureEnabled = supported }
         DispatchQueue.main.async { self.liveSupported = supported }
     }
 
-    /// 实况开关
+    /// 实况开关：只记下来，画面不停。打开时要声音，没问过就问一次麦克风权限
     func setLivePhoto(_ on: Bool) {
         sessionQueue.async {
-            guard on != self.livePhoto else { return }
             self.livePhoto = on
-            guard self.configured, self.session.outputs.contains(self.photoOutput) else { return }
-            self.session.beginConfiguration()
-            self.syncLivePhoto()
-            self.session.commitConfiguration()
+            if on, self.configured { self.ensureMic() }
         }
     }
 
@@ -408,16 +405,15 @@ final class CameraService: NSObject, ObservableObject {
         } ?? false
     }
 
-    /// 拍照 / 录像切换：镜头不换，只换格式（拍照 4:3 最高像素，录像按选的分辨率帧率），开关麦克风。
-    /// 最高像素模式拍照用的是单个物理镜头，录像要换回多摄虚拟镜头，这时重新配置一次。
-    /// 麦克风放在单独的录音会话里，开关它不会打断取景画面。
+    /// 拍照 / 录像切换：镜头不换。拍照格式能直接出录像格式时只改帧率，否则换格式；
+    /// 要用单个物理镜头时（最高像素拍照、只有主摄才有的帧率）重新配置一次。麦克风一直接着，不用开关
     func switchMode(_ mode: CaptureMode) {
         sessionQueue.async {
             guard self.configured, mode != self.mode else { self.mode = mode; return }
             self.mode = mode
             self.applyFormatChange()
+            if mode == .video { self.ensureMic() }
         }
-        if mode == .video { startAudio() } else { stopAudio() }
     }
 
     /// 录像格式（录像右上角选的；空 = 自动选最好的）。录像模式下马上换
@@ -546,39 +542,39 @@ final class CameraService: NSObject, ObservableObject {
         return fits.max { rank($0) < rank($1) }
     }
 
-    // MARK: 录音（单独的会话，录像模式才开，拍照模式不弹麦克风权限）
+    // MARK: 麦克风（和画面在同一个会话里：录像的声音、实况照片的声音都从这里来）
 
-    private let audioSession = AVCaptureSession()
-    private let audioQueue = DispatchQueue(label: "evo.camera.audio")
-
-    private func startAudio() {
-        audioQueue.async {
-            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-                let sem = DispatchSemaphore(value: 0)
-                AVCaptureDevice.requestAccess(for: .audio) { _ in sem.signal() }
-                sem.wait()
+    /// 要声音的时候（录像、实况，sessionQueue）：没问过就问一次麦克风权限，同意了就接上。
+    /// 接上以后一直接着，之后切换拍照 / 录像、开关实况都不用再改会话，画面不停
+    private func ensureMic() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            attachMic(inConfiguration: false)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { ok in
+                if ok { self.sessionQueue.async { self.attachMic(inConfiguration: false) } }
             }
-            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-            if self.audioInput == nil {
-                self.audioSession.beginConfiguration()
-                if let mic = AVCaptureDevice.default(for: .audio), let ai = try? AVCaptureDeviceInput(device: mic),
-                   self.audioSession.canAddInput(ai) {
-                    self.audioSession.addInput(ai); self.audioInput = ai
-                }
-                if self.audioSession.canAddOutput(self.audioOutput) {
-                    self.audioOutput.setSampleBufferDelegate(self, queue: self.videoQueue)
-                    self.audioSession.addOutput(self.audioOutput)
-                }
-                self.audioSession.commitConfiguration()
-            }
-            if !self.audioSession.isRunning { self.audioSession.startRunning() }
+        default:
+            break
         }
     }
 
-    private func stopAudio() {
-        audioQueue.async {
-            if self.audioSession.isRunning { self.audioSession.stopRunning() }
+    /// 有权限就把麦克风接进会话（只接一次）。inConfiguration：已经在 beginConfiguration 里
+    private func attachMic(inConfiguration: Bool) {
+        guard audioInput == nil, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+              let mic = AVCaptureDevice.default(for: .audio), let input = try? AVCaptureDeviceInput(device: mic) else { return }
+        // 声音设置自己定：别的 App 在放的音乐照常放（不打断），蓝牙耳机照常出声
+        session.automaticallyConfiguresApplicationAudioSession = false
+        let audio = AVAudioSession.sharedInstance()
+        try? audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+        try? audio.setActive(true)
+        if !inConfiguration { session.beginConfiguration() }
+        if session.canAddInput(input) { session.addInput(input); audioInput = input }
+        if !session.outputs.contains(audioOutput), session.canAddOutput(audioOutput) {
+            audioOutput.setSampleBufferDelegate(self, queue: videoQueue)
+            session.addOutput(audioOutput)
         }
+        if !inConfiguration { session.commitConfiguration() }
     }
 
     func flip() {
@@ -617,9 +613,19 @@ final class CameraService: NSObject, ObservableObject {
     private func setFormat(_ d: AVCaptureDevice, _ fmt: AVCaptureDevice.Format, fastest: Int, slowest: Int, force: Bool) -> Bool {
         guard (try? d.lockForConfiguration()) != nil else { return false }
         defer { d.unlockForConfiguration() }
-        if force || d.activeFormat != fmt { d.activeFormat = fmt }
+        // 正在取景的这颗镜头
+        let live = session.isRunning && d.uniqueID == device?.uniqueID
+        let changing = force || d.activeFormat != fmt
+        if changing {
+            // 传感器换模式时可能先出几帧黑的：不显示，屏幕停在上一帧（已按新比例重画）直到新画面接上
+            if live { handoff.begin(reformatting: d, to: fmt) }
+            d.activeFormat = fmt
+        }
         if fmt.supportedColorSpaces.contains(.P3_D65), d.activeColorSpace != .P3_D65 { d.activeColorSpace = .P3_D65 }
         let minD = CMTime(value: 1, timescale: CMTimeScale(fastest)), maxD = CMTime(value: 1, timescale: CMTimeScale(slowest))
+        // 帧率变快、最长曝光被缩短（比如拍照 60/30 帧在室内跑在 30 帧，录像固定 60 帧）：记下现在的亮度，改完按它补
+        let oldSeconds = d.exposureDuration.seconds, oldISO = d.iso
+        let keepBright = live && !changing && d.exposureMode == .continuousAutoExposure && d.exposureDuration > maxD
         // 一直保持 最短 ≤ 最长：要变慢（比如 24 帧）先放宽最长，再改最短
         if minD > d.activeVideoMaxFrameDuration {
             d.activeVideoMaxFrameDuration = maxD
@@ -628,7 +634,21 @@ final class CameraService: NSObject, ObservableObject {
             if force || d.activeVideoMinFrameDuration != minD { d.activeVideoMinFrameDuration = minD }
             if force || d.activeVideoMaxFrameDuration != maxD { d.activeVideoMaxFrameDuration = maxD }
         }
+        if keepBright { keepBrightness(d, seconds: oldSeconds, iso: oldISO, shutter: maxD) }
         return true
+    }
+
+    /// 快门被帧率限制变短时，按原来的亮度把 ISO 提上去先手动设好（不然画面会一下暗了再慢慢亮回来），
+    /// 生效后交回自动曝光，从这个值接着调（在 lockForConfiguration 里调用）
+    private func keepBrightness(_ d: AVCaptureDevice, seconds: Double, iso: Float, shutter: CMTime) {
+        let f = d.activeFormat
+        guard d.isExposureModeSupported(.custom), seconds > 0, iso > 0 else { return }
+        let s = clamp(shutter.seconds, f.minExposureDuration.seconds, f.maxExposureDuration.seconds)
+        let newISO = clamp(iso * Float(seconds / s), f.minISO, f.maxISO)
+        guard s > 0, newISO.isFinite else { return }
+        d.setExposureModeCustom(duration: CMTime(seconds: s, preferredTimescale: 1_000_000_000), iso: newISO) { [weak self] _ in
+            self?.sessionQueue.async { LensHandoff.resumeAuto(d, whiteBalance: false) }
+        }
     }
 
     /// 拍照分辨率：这颗镜头系统允许的最高（用户 2026-12-05 决定：按苹果规则来，不写死）。没变就不改

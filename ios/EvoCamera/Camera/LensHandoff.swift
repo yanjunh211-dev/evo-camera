@@ -10,6 +10,10 @@ final class LensHandoff {
         let device: AVCaptureDevice
         let start: CFTimeInterval
         let refLuma: Float
+        /// 同一颗镜头换格式时：新格式的画面大小（不分横竖）。旧格式还在路上的帧不算接上
+        let size: (Int, Int)?
+        /// 新画面第一帧到的时间（黑帧最多从这时起跳过 maxHold）
+        var firstFrame: CFTimeInterval?
     }
     private let pending = Locked<Pending?>(nil)
     /// 最近一帧画面的平均亮度（0–1）
@@ -25,7 +29,14 @@ final class LensHandoff {
     /// 开始换镜头之前调用（sessionQueue）。carry：沿用旧镜头的曝光白平衡（前后摄像头互换时看的不是同一个场景，不沿用）
     func begin(from old: AVCaptureDevice, to new: AVCaptureDevice, carry: Bool = true) {
         if carry { Self.carrySettings(from: old, to: new) }
-        pending.set(Pending(device: new, start: CACurrentMediaTime(), refLuma: lastLuma.get()))
+        pending.set(Pending(device: new, start: CACurrentMediaTime(), refLuma: lastLuma.get(), size: nil))
+    }
+
+    /// 同一颗镜头换格式（比如拍照 4:3 → 录像 16:9）之前调用：传感器换模式时可能出几帧全黑的，同样不显示
+    func begin(reformatting d: AVCaptureDevice, to format: AVCaptureDevice.Format) {
+        let s = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        pending.set(Pending(device: d, start: CACurrentMediaTime(), refLuma: lastLuma.get(),
+                            size: (Int(min(s.width, s.height)), Int(max(s.width, s.height)))))
     }
 
     /// 换镜头失败时调用（sessionQueue）
@@ -43,8 +54,14 @@ final class LensHandoff {
         var settled: AVCaptureDevice?
         pending.update { pending in
             // 没在换镜头，或者是旧镜头还在路上的帧：照常显示
-            guard let p = pending, let source, source.uniqueID == p.device.uniqueID else { return }
-            if luma < Self.blackLuma, p.refLuma > Self.blackLuma * 3, now - p.start < Self.maxHold {
+            guard var p = pending, let source, source.uniqueID == p.device.uniqueID else { return }
+            if let size = p.size {
+                let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+                guard (min(w, h), max(w, h)) == size || now - p.start > 1 else { return }
+            }
+            let first = p.firstFrame ?? now
+            if p.firstFrame == nil { p.firstFrame = now; pending = p }
+            if luma < Self.blackLuma, p.refLuma > Self.blackLuma * 3, now - first < Self.maxHold {
                 show = false
                 return
             }

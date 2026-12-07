@@ -54,10 +54,27 @@ targets:
         CODE_SIGN_STYLE: Automatic
         SUPPORTS_MACCATALYST: NO
         SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+  # 自动测试（云端编译检查时在模拟器里跑，不进 App）
+  EvoCameraTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: EvoCameraTests
+    dependencies:
+      - target: EvoCamera
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.yanjunh211dev.evocamera.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
 schemes:
   EvoCamera:
     build:
       targets:
         EvoCamera: all
+    test:
+      config: Debug
+      targets: [EvoCameraTests]
     archive:
       config: Release

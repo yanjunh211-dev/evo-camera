@@ -55,17 +55,39 @@ struct PhotoProcessor {
     }
 
     /// 实况照片：把配对编号写进照片的苹果私有信息（MakerApple 第 17 项），相册靠它和短片配对。
-    /// 用 ImageIO 写 JPEG（这条写法最稳，实况照片最高 1200 万像素，文件不大）
+    /// 用 ImageIO 写 JPEG（实况照片最高 1200 万像素，文件不大）。写完读回来核对，
+    /// 没写进去就换一种写法（先存成 JPEG，再从它复制一份带上编号），还不行就返回 nil（这张存成普通照片）
     private func encodeLive(_ img: CIImage, identifier: String, space: CGColorSpace) -> Data? {
         guard let cg = context.createCGImage(img, from: img.extent, format: .RGBA8, colorSpace: space) else { return nil }
+        let tag: [CFString: Any] = [kCGImagePropertyMakerAppleDictionary: ["17": identifier]]
+        let quality: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.92]
+        if let data = Self.jpeg(quality.merging(tag) { a, _ in a }, add: { CGImageDestinationAddImage($0, cg, $1) }),
+           Self.liveIdentifier(in: data) == identifier {
+            return data
+        }
+        guard let plain = Self.jpeg(quality, add: { CGImageDestinationAddImage($0, cg, $1) }),
+              let source = CGImageSourceCreateWithData(plain as CFData, nil) else { return nil }
+        var props = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
+        props.merge(tag) { _, b in b }
+        props.merge(quality) { _, b in b }
+        guard let data = Self.jpeg(props, add: { CGImageDestinationAddImageFromSource($0, source, 0, $1) }),
+              Self.liveIdentifier(in: data) == identifier else { return nil }
+        return data
+    }
+
+    private static func jpeg(_ props: [CFString: Any], add: (CGImageDestination, CFDictionary) -> Void) -> Data? {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
-        let props: [CFString: Any] = [
-            kCGImagePropertyMakerAppleDictionary: ["17": identifier],
-            kCGImageDestinationLossyCompressionQuality: 0.92,
-        ]
-        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        add(dest, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return data as Data
+    }
+
+    /// 照片里写的实况配对编号（MakerApple 第 17 项），没有就是 nil
+    static func liveIdentifier(in data: Data) -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let apple = props[kCGImagePropertyMakerAppleDictionary] as? [AnyHashable: Any] else { return nil }
+        return (apple["17"] ?? apple[17]) as? String
     }
 }

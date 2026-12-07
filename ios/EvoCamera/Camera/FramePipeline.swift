@@ -12,6 +12,8 @@ final class FramePipeline {
     let recorder = Locked<VideoRecorder?>(nil)
     /// 当前整幅画面的宽高比（竖屏）
     let lastFrameAspect = Locked<CGFloat>(3.0 / 4)
+    /// 最近一帧相机画面：切换拍照 / 录像时按新的取景比例马上重画一次（见 redisplay）
+    private let lastFrame = Locked<CVPixelBuffer?>(nil)
 
     /// 不录像时取景画面调色的最大宽度（像素）。录像时按录像的输出大小（4K 就是全分辨率）
     static let previewWidth: CGFloat = 1600
@@ -23,17 +25,30 @@ final class FramePipeline {
     }
 
     func process(_ pb: CVPixelBuffer, time: CMTime) {
+        lastFrame.set(pb)
+        render(pb, time: time, live: true)
+    }
+
+    /// 用现在的设置把最近一帧再画一次（相机线程）。切换拍照 / 录像时调用：
+    /// 取景框变形的同时画面已经是新的比例，摄像头换模式停顿的那一下也不会先露出旧比例的画面、再跳过去
+    func redisplay() {
+        guard let pb = lastFrame.get() else { return }
+        render(pb, time: .zero, live: false)
+    }
+
+    /// live：真正的新一帧（送去 AI 识别、录像时写进视频）；false 只是重画
+    private func render(_ pb: CVPixelBuffer, time: CMTime, live: Bool) {
         let st = state.get()
         let src = CIImage(cvPixelBuffer: pb)
         let e = src.extent
         let aspect = e.width / e.height
         lastFrameAspect.set(aspect)
 
-        detector.submit(pb, base: st.baseRect(frameAspect: aspect))
+        if live { detector.submit(pb, base: st.baseRect(frameAspect: aspect)) }
 
         // 先裁出要显示的区域（AI 放大时用的是原始高清像素，放大更清楚），
         // 再缩到要用的大小做调色：平时约 1600 宽（画面越小越省电、越不容易掉帧），录像时就是录像的大小
-        let rec = recorder.get()
+        let rec = live ? recorder.get() : nil
         let view = st.viewRect(frameAspect: aspect).ciRect(in: e)
         let s = min(1, (rec?.size.width ?? Self.previewWidth) / view.width)
         var img = src.cropped(to: view)

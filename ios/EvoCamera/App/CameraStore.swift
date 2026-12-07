@@ -131,6 +131,9 @@ final class CameraStore: ObservableObject {
         camera.switchMode(captureMode)
         pushRenderState()
         syncAI()
+        // 取景框变成新比例的同时，画面也马上按新比例重画（不等下一帧）
+        let pipeline = self.pipeline
+        camera.videoQueue.async { pipeline.redisplay() }
     }
 
     func selectPreset(_ i: Int) {
@@ -235,19 +238,35 @@ final class CameraStore: ObservableObject {
             case .success(let shot):
                 // 实况：照片和短片写上同一个配对编号，短片套上和照片一样的调色、裁剪
                 let liveID = shot.liveMovie == nil ? nil : UUID().uuidString
-                let out = processor.process(shot.image, state: state, orientation: orientation, liveIdentifier: liveID)
+                let first = processor.process(shot.image, state: state, orientation: orientation, liveIdentifier: liveID)
+                let tagged = liveID != nil && first != nil
+                let out = first ?? (liveID == nil ? nil : processor.process(shot.image, state: state, orientation: orientation))
                 Task { @MainActor in
                     guard let self else { return }
                     guard let out else { self.showToast(self.tr("saveFail")); return }
                     self.gallery.append(CapturedItem(image: out.preview, videoURL: nil))
-                    do {
-                        if let movie = shot.liveMovie, let liveID,
-                           let motion = try? await LivePhotoMovie.make(from: movie, stillTime: shot.liveStillTime, identifier: liveID,
-                                                                       state: state, orientation: orientation, context: context) {
-                            try await PhotoLibrary.saveLivePhoto(photo: out.data, movie: motion)
+                    // 实况没存成时告诉用户是哪一步（A 相机没给短片 / B 照片写不进编号 / C 短片处理失败 / D 相册不认），照片照样存
+                    var liveFailure: String? = live && shot.liveMovie == nil ? "A" : nil
+                    if let movie = shot.liveMovie, let liveID {
+                        if !tagged {
+                            liveFailure = "B"
+                        } else if let motion = try? await LivePhotoMovie.make(from: movie, stillTime: shot.liveStillTime, identifier: liveID,
+                                                                             state: state, orientation: orientation, context: context) {
+                            do {
+                                try await PhotoLibrary.saveLivePhoto(photo: out.data, movie: motion)
+                                return
+                            } catch PhotoLibrary.SaveError.denied {
+                                self.showToast(self.tr("noPhotoPerm")); return
+                            } catch {
+                                liveFailure = "D"
+                            }
                         } else {
-                            try await PhotoLibrary.savePhoto(out.data)
+                            liveFailure = "C"
                         }
+                    }
+                    do {
+                        try await PhotoLibrary.savePhoto(out.data)
+                        if let liveFailure { self.showToast(self.tr("liveFail") + " (\(liveFailure))") }
                     } catch { self.showToast(self.tr("noPhotoPerm")) }
                 }
             case .failure:
