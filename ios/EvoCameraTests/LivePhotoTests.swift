@@ -145,7 +145,12 @@ final class LivePhotoTests: XCTestCase {
         var format: CMAudioFormatDescription?
         CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil,
                                        extensions: nil, formatDescriptionOut: &format)
-        let samples = (0..<count).map { k in Int16(sin(Double(start + k) * 2 * .pi * 440 / Double(rate)) * 8000) }
+        let step = 2 * Double.pi * 440 / Double(rate)
+        var samples = [Int16](repeating: 0, count: count)
+        for k in 0..<count {
+            let phase = Double(start + k) * step
+            samples[k] = Int16(sin(phase) * 8000)
+        }
         let bytes = count * 2
         var block: CMBlockBuffer?
         CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil,
