@@ -14,7 +14,7 @@ enum LiveFormats {
     }
 
     private static func key(_ d: AVCaptureDevice) -> String {
-        "evo.liveFormats2.\(UIDevice.current.systemVersion).\(d.uniqueID)"
+        "evo.liveFormats3.\(UIDevice.current.systemVersion).\(d.uniqueID)"
     }
 
     private static func flagKey(_ name: String) -> String { "evo.\(name).\(UIDevice.current.systemVersion)" }
@@ -41,14 +41,18 @@ enum LiveFormats {
     }
 
     /// 逐个格式设一下，看拍照输出支不支持实况。只在会话还没开始运行时调用（设格式不会让画面停）
-    static func probe(_ d: AVCaptureDevice, candidates: [AVCaptureDevice.Format], output: AVCapturePhotoOutput) -> Set<String> {
+    /// 每个格式都放在一次 begin/commit 里设：会话还没跑时，不提交的话"支不支持实况"不会重新算（build 42 实测全是 ×，照片预设下同一个格式却能拍）
+    static func probe(_ d: AVCaptureDevice, candidates: [AVCaptureDevice.Format], output: AVCapturePhotoOutput,
+                      session: AVCaptureSession) -> Set<String> {
         var found = Set<String>()
-        if output.isLivePhotoCaptureSupported { found.insert(signature(d.activeFormat)) }
         for f in candidates {
-            guard (try? d.lockForConfiguration()) != nil else { continue }
-            d.activeFormat = f
-            d.unlockForConfiguration()
-            if output.isLivePhotoCaptureSupported { found.insert(signature(f)) }
+            session.beginConfiguration()
+            if (try? d.lockForConfiguration()) != nil {
+                d.activeFormat = f
+                d.unlockForConfiguration()
+            }
+            session.commitConfiguration()
+            if d.activeFormat == f, output.isLivePhotoCaptureSupported { found.insert(signature(f)) }
         }
         return found
     }

@@ -214,8 +214,8 @@ final class CameraService: NSObject, ObservableObject {
             if smooth {
                 if livePhoto, live(a) != live(b) { return !live(a) }
                 if records(a) != records(b) { return !records(a) }
-                if live(a) != live(b) { return !live(a) }
                 if supports60(a) != supports60(b) { return !supports60(a) }
+                if live(a) != live(b) { return !live(a) }
                 if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
             } else {
                 if maxPhoto(a) != maxPhoto(b) { return maxPhoto(a) < maxPhoto(b) }
@@ -238,6 +238,18 @@ final class CameraService: NSObject, ObservableObject {
     private static func format(_ f: AVCaptureDevice.Format, supports fps: Int) -> Bool {
         let r = Double(fps)
         return f.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= r + 0.01 && $0.maxFrameRate >= r - 0.01 }
+    }
+
+    /// 设不了格式时用系统预设（在 beginConfiguration 里）。照片预设默认 15–30 帧，暗处取景会掉到 15 帧：固定 30 帧
+    private func usePreset(_ d: AVCaptureDevice) {
+        session.sessionPreset = mode == .video ? .high : .photo
+        guard mode == .photo, (try? d.lockForConfiguration()) != nil else { return }
+        let thirty = CMTime(value: 1, timescale: 30)
+        if d.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.maxFrameRate >= 29.9 }) {
+            d.activeVideoMinFrameDuration = thirty
+            d.activeVideoMaxFrameDuration = thirty
+        }
+        d.unlockForConfiguration()
     }
 
     /// 开着实况、后置格式都拍不了实况、照片预设能拍：拍照用照片预设
@@ -279,7 +291,7 @@ final class CameraService: NSObject, ObservableObject {
         }
         // 1. 每个拍照格式试一下
         if liveFormats(for: d) == nil {
-            let found = LiveFormats.probe(d, candidates: photoCandidates(d), output: photoOutput)
+            let found = LiveFormats.probe(d, candidates: photoCandidates(d), output: photoOutput, session: session)
             liveFormatCache[d.uniqueID] = found
             // 一个都没试出来可能是这台手机 / 这个系统的时机问题：不记住，下次启动再试
             if !found.isEmpty { LiveFormats.save(found, for: d) }
@@ -319,7 +331,7 @@ final class CameraService: NSObject, ObservableObject {
         }
         session.beginConfiguration()
         if session.sessionPreset != .inputPriority { session.sessionPreset = .inputPriority }
-        if !applyModeFormat(d, smooth: true, force: true) { session.sessionPreset = mode == .video ? .high : .photo }
+        if !applyModeFormat(d, smooth: true, force: true) { usePreset(d) }
         syncAudioOutput()
         syncPhotoOutput(for: d)
         session.commitConfiguration()
@@ -407,7 +419,7 @@ final class CameraService: NSObject, ObservableObject {
         if let unit {
             let force = position == .back && backFormatOwner == .lenses
             if !applyModeFormat(unit.device, smooth: position == .back, force: force) {
-                session.sessionPreset = mode == .video ? .high : .photo
+                usePreset(unit.device)
             }
         }
         if position == .back { backFormatOwner = usingLenses ? .lenses : .virtual }
@@ -604,7 +616,7 @@ final class CameraService: NSObject, ObservableObject {
             session.beginConfiguration()
             if target != nil, session.sessionPreset != .inputPriority { session.sessionPreset = .inputPriority }
             let ok = applyModeFormat(d, smooth: currentPosition == .back, force: false)
-            if !ok { session.sessionPreset = mode == .video ? .high : .photo }
+            if !ok { usePreset(d) }
             syncAudioOutput()
             syncPhotoOutput(for: d)
             applyConnectionSettings()
