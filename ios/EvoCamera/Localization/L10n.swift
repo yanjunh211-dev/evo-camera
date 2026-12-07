@@ -34,7 +34,7 @@ struct Tr {
         "sectCompose": "Framing", "optGrid": "Thirds grid", "optLevel": "Level",
         "optAutoFrame": "AI auto framing", "optAutoFrameSub": "Zooms in and moves to the best composition once a subject is found",
         "sectCamera": "Camera", "optMaxRes": "Max resolution",
-        "optMaxResSub": "Photos use one lens at a time, each at its highest resolution. Switching lenses pauses for about 0.3 s and the viewfinder may drop to 30 fps",
+        "optMaxResSub": "Photos use one lens at a time, each at its highest resolution. Switching lenses pauses for about 0.3 s and the viewfinder may drop to 30 fps. Live Photos are off while this is on",
         "lastPhotoRes": "Last photo:", "sectApp": "Appearance", "theme": "Theme", "light": "Light", "dark": "Dark", "language": "Language",
         // AI 构图
         "searching": "Looking for a subject…", "noSubject": "No subject found. Tap the screen to pick one",
@@ -67,7 +67,7 @@ struct Tr {
         "sectCompose": "构图", "optGrid": "三分线网格", "optLevel": "水平仪",
         "optAutoFrame": "AI 自动取景", "optAutoFrameSub": "识别到主体后自动放大，并移到最佳构图位置",
         "sectCamera": "相机", "optMaxRes": "最高像素",
-        "optMaxResSub": "拍照时用单颗镜头，每颗都拍它能拍的最高像素。切换镜头会停顿约 0.3 秒，取景可能变成 30 帧",
+        "optMaxResSub": "拍照时用单颗镜头，每颗都拍它能拍的最高像素。切换镜头会停顿约 0.3 秒，取景可能变成 30 帧。开启后不能拍实况",
         "lastPhotoRes": "上一张照片：", "sectApp": "外观", "theme": "主题", "light": "浅色", "dark": "深色", "language": "语言",
         "searching": "寻找主体中…", "noSubject": "没识别到主体，点一下画面来指定",
         "analyzing": "AI 正在分析画面，请稳住手机", "aimRing": "拍照角度引导 · 对准圆环",
