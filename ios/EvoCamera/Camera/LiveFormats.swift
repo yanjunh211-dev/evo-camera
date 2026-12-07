@@ -14,7 +14,21 @@ enum LiveFormats {
     }
 
     private static func key(_ d: AVCaptureDevice) -> String {
-        "evo.liveFormats.\(UIDevice.current.systemVersion).\(d.uniqueID)"
+        "evo.liveFormats2.\(UIDevice.current.systemVersion).\(d.uniqueID)"
+    }
+
+    private static func flagKey(_ name: String) -> String { "evo.\(name).\(UIDevice.current.systemVersion)" }
+
+    /// 麦克风的声音数据输出接在会话里时实况拍不拍得了（nil = 没试过）
+    static var audioOutputBlocksLive: Bool? {
+        get { UserDefaults.standard.object(forKey: flagKey("audioBlocksLive")) as? Bool }
+        set { UserDefaults.standard.set(newValue, forKey: flagKey("audioBlocksLive")) }
+    }
+
+    /// 格式都试不出实况时，"照片"预设能不能拍
+    static var photoPresetWorks: Bool {
+        get { UserDefaults.standard.bool(forKey: flagKey("photoPresetLive")) }
+        set { UserDefaults.standard.set(newValue, forKey: flagKey("photoPresetLive")) }
     }
 
     /// 以前试过的结果（没试过是 nil）

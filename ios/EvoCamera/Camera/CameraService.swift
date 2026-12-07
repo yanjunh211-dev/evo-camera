@@ -113,8 +113,15 @@ final class CameraService: NSObject, ObservableObject {
     private let handoff = LensHandoff()
     /// 每颗镜头哪些格式能拍实况（开机试出来的，见 LiveFormats）
     private var liveFormatCache: [String: Set<String>] = [:]
+    /// 麦克风的"声音数据输出"会不会让实况拍不了（开机试过才知道，nil = 还没试过）。
+    /// 会的话拍照时只接麦克风输入（实况的声音从它来），声音数据输出只在录像模式接
+    private var audioOutputBlocksLive: Bool? = LiveFormats.audioOutputBlocksLive
+    /// 后置所有格式都试不出实况、但"照片"预设能拍：开着实况拍照时改用照片预设
+    private var livePhotoPreset = LiveFormats.photoPresetWorks
     /// 切换时画面停了多久（隐藏诊断页用）
     private let gapMeter = FrameGapMeter()
+    /// 开机试实况的结果（诊断页用）
+    private var liveProbeNote = "not probed this launch"
 
     override init() {
         super.init()
@@ -196,7 +203,12 @@ final class CameraService: NSObject, ObservableObject {
         func supports60(_ f: AVCaptureDevice.Format) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 60 } }
         func maxPhoto(_ f: AVCaptureDevice.Format) -> Int { f.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0 }
         let video = resolvedVideo(videoOptions(of: d))
-        func records(_ f: AVCaptureDevice.Format) -> Bool { video.map { Self.format(f, canRecord: $0) } ?? false }
+        // 按同分辨率最高那档帧率挑：选 30 / 60 都落在同一个格式上，换帧率不换格式
+        let anchor = video.map { anchorVideo($0, on: d) }
+        func records(_ f: AVCaptureDevice.Format) -> Bool {
+            guard let v = video, let a = anchor else { return false }
+            return Self.format(f, canRecord: a) && Self.format(f, canRecord: v)
+        }
         return candidates.max { a, b in
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription), db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
             if smooth {
@@ -216,6 +228,23 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
 
+    /// 同一分辨率里不超过 60 帧的最高一档（24 / 30 → 60）。挑格式时按它挑，换帧率时格式不用变
+    private func anchorVideo(_ v: VideoFormat, on d: AVCaptureDevice) -> VideoFormat {
+        guard v.fps <= 60 else { return v }
+        return videoOptions(of: d).filter { $0.height == v.height && $0.fps >= v.fps && $0.fps <= 60 }
+            .max { $0.fps < $1.fps } ?? v
+    }
+
+    private static func format(_ f: AVCaptureDevice.Format, supports fps: Int) -> Bool {
+        let r = Double(fps)
+        return f.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= r + 0.01 && $0.maxFrameRate >= r - 0.01 }
+    }
+
+    /// 开着实况、后置格式都拍不了实况、照片预设能拍：拍照用照片预设
+    private func usesLivePreset(_ d: AVCaptureDevice) -> Bool {
+        livePhoto && livePhotoPreset && d.position == .back && !usingLenses && (liveFormats(for: d)?.isEmpty ?? true)
+    }
+
     /// 4:3 的拍照格式能不能直接出这个录像格式：竖拍 9:16 是把 4:3 画面左右裁掉一点（横向用满传感器），
     /// 所以画面宽度要不小于录像的长边，帧率也要够
     private static func format(_ f: AVCaptureDevice.Format, canRecord v: VideoFormat) -> Bool {
@@ -230,8 +259,8 @@ final class CameraService: NSObject, ObservableObject {
         if let a = knownAngles.get()[position] { portraitAngle = a }
         configureSession(position: position, mode: mode)
         // 第一次启动：相机还没开始取景，趁现在试出哪些格式能拍实况（设格式不会让画面停），再按结果重新选格式
-        if !session.isRunning, position == .back, !usingLenses, let d = device, liveFormats(for: d) == nil,
-           session.outputs.contains(photoOutput) {
+        if !session.isRunning, position == .back, !usingLenses, let d = device, session.outputs.contains(photoOutput),
+           liveFormats(for: d) == nil || (audioInput != nil && audioOutputBlocksLive == nil) {
             probeLiveFormats(d)
         }
         // 方向等在配置里已经设过；万一新连接要提交后才生效（前置曾出现过横的画面），这里再补一次。
@@ -241,12 +270,57 @@ final class CameraService: NSObject, ObservableObject {
     }
 
     private func probeLiveFormats(_ d: AVCaptureDevice) {
-        let found = LiveFormats.probe(d, candidates: photoCandidates(d), output: photoOutput)
-        liveFormatCache[d.uniqueID] = found
-        // 一个都没试出来可能是这台手机 / 这个系统的时机问题：不记住，下次启动再试
-        if !found.isEmpty { LiveFormats.save(found, for: d) }
+        liveProbeNote = ""
+        // 先把声音数据输出拿掉，免得它挡住实况、试不出格式
+        if session.outputs.contains(audioOutput) {
+            session.beginConfiguration()
+            session.removeOutput(audioOutput)
+            session.commitConfiguration()
+        }
+        // 1. 每个拍照格式试一下
+        if liveFormats(for: d) == nil {
+            let found = LiveFormats.probe(d, candidates: photoCandidates(d), output: photoOutput)
+            liveFormatCache[d.uniqueID] = found
+            // 一个都没试出来可能是这台手机 / 这个系统的时机问题：不记住，下次启动再试
+            if !found.isEmpty { LiveFormats.save(found, for: d) }
+            liveProbeNote = "formats \(found.count)"
+            // 都不行：试试"照片"预设（苹果示例就是这么开实况的）
+            if found.isEmpty {
+                session.beginConfiguration()
+                session.sessionPreset = .photo
+                session.commitConfiguration()
+                livePhotoPreset = photoOutput.isLivePhotoCaptureSupported
+                LiveFormats.photoPresetWorks = livePhotoPreset
+                liveProbeNote += " · photo preset \(livePhotoPreset)"
+            }
+        }
+        // 2. 在能拍实况的格式上，看声音数据输出接着会不会让实况拍不了
+        if audioInput != nil, audioOutputBlocksLive == nil {
+            let set = liveFormats(for: d) ?? []
+            if let f = photoCandidates(d).first(where: { set.contains(LiveFormats.signature($0)) }),
+               (try? d.lockForConfiguration()) != nil {
+                d.activeFormat = f
+                d.unlockForConfiguration()
+            }
+            let without = photoOutput.isLivePhotoCaptureSupported
+            session.beginConfiguration()
+            if session.canAddOutput(audioOutput) {
+                audioOutput.setSampleBufferDelegate(self, queue: videoQueue)
+                session.addOutput(audioOutput)
+            }
+            session.commitConfiguration()
+            let with = photoOutput.isLivePhotoCaptureSupported
+            session.beginConfiguration()
+            if session.outputs.contains(audioOutput) { session.removeOutput(audioOutput) }
+            session.commitConfiguration()
+            if with { audioOutputBlocksLive = false } else if without { audioOutputBlocksLive = true }
+            if let b = audioOutputBlocksLive { LiveFormats.audioOutputBlocksLive = b }
+            liveProbeNote += " · live without audio out \(without) · with \(with)"
+        }
         session.beginConfiguration()
+        if session.sessionPreset != .inputPriority { session.sessionPreset = .inputPriority }
         if !applyModeFormat(d, smooth: true, force: true) { session.sessionPreset = mode == .video ? .high : .photo }
+        syncAudioOutput()
         syncPhotoOutput(for: d)
         session.commitConfiguration()
         applyZoom(userZoom, ramp: false)
@@ -347,6 +421,7 @@ final class CameraService: NSObject, ObservableObject {
         }
         // 已经有麦克风权限就趁这次配置接上（只接一次）
         attachMic(inConfiguration: true)
+        syncAudioOutput()
         syncPhotoOutput(for: d)
         // 方向、镜像跟这次配置一起提交，不再单独重新配置一次
         applyConnectionSettings()
@@ -425,7 +500,8 @@ final class CameraService: NSObject, ObservableObject {
         let supported = photoOutput.isLivePhotoCaptureSupported
         if photoOutput.isLivePhotoCaptureEnabled != supported { photoOutput.isLivePhotoCaptureEnabled = supported }
         // 按钮按"这颗镜头能不能拍实况"显示：现在的格式不支持、但有别的格式支持时也显示，打开实况就换到那个格式
-        let other = currentPosition == .back && !usingLenses && device.flatMap { liveFormats(for: $0) }.map { !$0.isEmpty } == true
+        let other = currentPosition == .back && !usingLenses
+            && (livePhotoPreset || device.flatMap { liveFormats(for: $0) }.map { !$0.isEmpty } == true)
         DispatchQueue.main.async { self.liveSupported = supported || other }
     }
 
@@ -437,8 +513,12 @@ final class CameraService: NSObject, ObservableObject {
             guard self.configured else { return }
             if on { self.ensureMic() }
             // 现在的格式拍不了实况（比如为了录像格式选的那个）：换到能拍实况的格式，只有这种情况会停一下
-            if on, self.mode == .photo, !self.usingLenses, !self.photoOutput.isLivePhotoCaptureSupported,
-               let d = self.device, let f = self.pickPhotoFormat(d, smooth: self.currentPosition == .back), f != d.activeFormat {
+            guard self.mode == .photo, !self.usingLenses, let d = self.device else { return }
+            if on, !self.photoOutput.isLivePhotoCaptureSupported,
+               self.usesLivePreset(d) || self.pickPhotoFormat(d, smooth: self.currentPosition == .back) != d.activeFormat {
+                self.reformat()
+            } else if !on, self.session.sessionPreset == .photo {
+                // 关掉实况：从照片预设换回平时的格式
                 self.reformat()
             }
         }
@@ -513,7 +593,8 @@ final class CameraService: NSObject, ObservableObject {
         guard let d = device, !usingLenses else { return }
         let target = modeFormat(d, smooth: currentPosition == .back)
         let wantsPhoto = mode == .photo || (target?.photo ?? true)
-        if let t = target, t.format == d.activeFormat, wantsPhoto == session.outputs.contains(photoOutput) {
+        if let t = target, t.format == d.activeFormat, wantsPhoto == session.outputs.contains(photoOutput),
+           wantsAudioOutput == session.outputs.contains(audioOutput), session.sessionPreset == .inputPriority {
             // 格式不变：只改帧率，不碰会话（不会停）
             photoFormatActive = t.photo
             _ = setFormat(d, t.format, fastest: t.fastest, slowest: t.slowest, force: false)
@@ -521,8 +602,10 @@ final class CameraService: NSObject, ObservableObject {
         } else {
             // 要换格式 / 接上或拿掉拍照输出：放在同一次配置里提交（实况开关跟着格式一起设），只停一次
             session.beginConfiguration()
+            if target != nil, session.sessionPreset != .inputPriority { session.sessionPreset = .inputPriority }
             let ok = applyModeFormat(d, smooth: currentPosition == .back, force: false)
             if !ok { session.sessionPreset = mode == .video ? .high : .photo }
+            syncAudioOutput()
             syncPhotoOutput(for: d)
             applyConnectionSettings()
             session.commitConfiguration()
@@ -554,10 +637,17 @@ final class CameraService: NSObject, ObservableObject {
     }
 
     private func modeFormat(_ d: AVCaptureDevice, smooth: Bool) -> ModeFormat? {
+        // 开着实况、只有照片预设能拍实况：不设格式（调用的地方改用照片预设）
+        if mode == .photo, usesLivePreset(d) { return nil }
         let photoFormat = pickPhotoFormat(d, smooth: smooth)
         if mode == .video, let v = resolvedVideo(videoOptions(of: d)) {
             // 录像固定帧率。拍照格式本身就能出这个录像格式时格式不换，只改帧率（不用重新配置，切换不卡）
             if let pf = photoFormat, Self.format(pf, canRecord: v) { return ModeFormat(format: pf, fastest: v.fps, slowest: v.fps, photo: true) }
+            // 同一分辨率的 24 / 30 / 60 帧用同一个硬件格式（能跑到最高那档的），换帧率不换传感器模式
+            let anchor = anchorVideo(v, on: d)
+            if let f = Self.deviceFormat(for: anchor, on: d), Self.format(f, supports: v.fps) {
+                return ModeFormat(format: f, fastest: v.fps, slowest: v.fps, photo: false)
+            }
             if let f = Self.deviceFormat(for: v, on: d) { return ModeFormat(format: f, fastest: v.fps, slowest: v.fps, photo: false) }
         }
         guard let pf = photoFormat else { return nil }
@@ -652,11 +742,22 @@ final class CameraService: NSObject, ObservableObject {
         try? audio.setActive(true)
         if !inConfiguration { session.beginConfiguration() }
         if session.canAddInput(input) { session.addInput(input); audioInput = input }
-        if !session.outputs.contains(audioOutput), session.canAddOutput(audioOutput) {
+        if !inConfiguration { syncAudioOutput() }
+        if !inConfiguration { session.commitConfiguration() }
+    }
+
+    /// 录像的声音数据输出：录像模式接；拍照时只有确定它不挡实况才接（接着切到录像就不用改会话）
+    private var wantsAudioOutput: Bool { audioInput != nil && (mode == .video || audioOutputBlocksLive == false) }
+
+    /// 在 beginConfiguration 里调用
+    private func syncAudioOutput() {
+        let has = session.outputs.contains(audioOutput)
+        if wantsAudioOutput, !has, session.canAddOutput(audioOutput) {
             audioOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(audioOutput)
+        } else if !wantsAudioOutput, has {
+            session.removeOutput(audioOutput)
         }
-        if !inConfiguration { session.commitConfiguration() }
     }
 
     func flip() {
@@ -969,6 +1070,7 @@ final class CameraService: NSObject, ObservableObject {
             let type = d?.deviceType.rawValue.replacingOccurrences(of: "AVCaptureDeviceTypeBuiltIn", with: "") ?? "-"
             lines.append("camera: \(type)\(self.usingLenses ? " (single lens)" : "") · \(self.mode == .video ? "video" : "photo") · now \(CameraDiagnostics.label(d))")
             lines.append("live: supported \(self.photoOutput.isLivePhotoCaptureSupported) · enabled \(self.photoOutput.isLivePhotoCaptureEnabled) · setting \(self.livePhoto) · mic \(self.audioInput != nil)")
+            lines.append("live probe: \(self.liveProbeNote) · audio blocks \(self.audioOutputBlocksLive.map(String.init) ?? "?") · preset \(self.session.sessionPreset.rawValue.replacingOccurrences(of: "AVCaptureSessionPreset", with: "")) · audio out \(self.session.outputs.contains(self.audioOutput))")
             lines.append("last switch: \(self.gapMeter.summary)")
             if let d {
                 let video = self.resolvedVideo(self.videoOptions(of: d))
