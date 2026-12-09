@@ -122,6 +122,11 @@ final class CameraService: NSObject, ObservableObject {
     private let gapMeter = FrameGapMeter()
     /// 开机试实况的结果（诊断页用）
     private var liveProbeNote = "not probed this launch"
+    /// 多摄虚拟镜头换镜头、画面尺寸变化（诊断页用）
+    private var constituentObservation: NSKeyValueObservation?
+    private let cameraEvents = Locked<[String]>([])
+    private var lastFrameDims = CMVideoDimensions(width: 0, height: 0)
+    private let launchTime = CACurrentMediaTime()
 
     override init() {
         super.init()
@@ -794,9 +799,24 @@ final class CameraService: NSObject, ObservableObject {
         if let u = units[position] { return u }
         guard let d = pickDevice(position), let input = try? AVCaptureDeviceInput(device: d) else { return nil }
         prepare(d, smooth: position == .back)
+        if position == .back { restrictLensSwitching(d) }
         let u = CameraUnit(device: d, input: input)
         units[position] = u
         return u
+    }
+
+    /// 多摄虚拟镜头只在变焦时换镜头。系统默认靠近拍摄时会自己换到超广角（微距），
+    /// 那一下画面会忽然变大再缩回去（用户 2026-12-09 实况时遇到）。换镜头的事件记到诊断页
+    private func restrictLensSwitching(_ d: AVCaptureDevice) {
+        guard d.isVirtualDevice, (try? d.lockForConfiguration()) != nil else { return }
+        d.setPrimaryConstituentDeviceSwitchingBehavior(.restricted, restrictedSwitchingBehaviorConditions: .videoZoomChanged)
+        d.unlockForConfiguration()
+        let start = CACurrentMediaTime()
+        constituentObservation = d.observe(\.activePrimaryConstituent, options: [.new]) { [weak self] dev, _ in
+            let name = dev.activePrimaryConstituent?.deviceType.rawValue.replacingOccurrences(of: "AVCaptureDeviceTypeBuiltIn", with: "") ?? "-"
+            let line = String(format: "%.1fs lens → %@ (zoom %.2f)", CACurrentMediaTime() - start, name, Double(dev.videoZoomFactor))
+            self?.cameraEvents.update { e in e.append(line); if e.count > 8 { e.removeFirst() } }
+        }
     }
 
     /// 给镜头设好拍照格式（4:3、最高拍照像素）、P3 广色域和帧率：
@@ -1090,6 +1110,8 @@ final class CameraService: NSObject, ObservableObject {
             lines.append("live probe: \(self.liveProbeNote) · audio blocks \(self.audioOutputBlocksLive.map(String.init) ?? "?") · preset \(self.session.sessionPreset.rawValue.replacingOccurrences(of: "AVCaptureSessionPreset", with: "")) · audio out \(self.session.outputs.contains(self.audioOutput))")
             lines.append("last switch: \(self.gapMeter.summary)")
             lines.append("last video: \(VideoRecorder.lastStats.get())")
+            lines.append("lens switching: \(d.map { $0.isVirtualDevice ? String(describing: $0.activePrimaryConstituentDeviceSwitchingBehavior.rawValue) : "-" } ?? "-") (1 auto · 2 restricted · 3 locked)")
+            lines.append("events: " + self.cameraEvents.get().joined(separator: " | "))
             if let d {
                 let video = self.resolvedVideo(self.videoOptions(of: d))
                 lines.append("4:3 formats (size · max fps · photo · live · can record \(video?.id ?? "-")):")
@@ -1149,6 +1171,14 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === audioOutput { onAudioSample?(sampleBuffer); return }
         gapMeter.frame()
+        if let fd = CMSampleBufferGetFormatDescription(sampleBuffer) {
+            let dims = CMVideoFormatDescriptionGetDimensions(fd)
+            if dims.width != lastFrameDims.width || dims.height != lastFrameDims.height {
+                lastFrameDims = dims
+                let line = String(format: "%.1fs frame %dx%d", CACurrentMediaTime() - launchTime, dims.width, dims.height)
+                cameraEvents.update { e in e.append(line); if e.count > 8 { e.removeFirst() } }
+            }
+        }
         // 保险：万一某次切换后画面连接没转成竖屏，马上补设一次；转向不对的帧不显示（屏幕停在上一帧，不会横一下）
         let wanted = portraitAngleSnapshot.get()
         if connection.videoRotationAngle != wanted, connection.isVideoRotationAngleSupported(wanted) {
