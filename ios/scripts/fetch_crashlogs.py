@@ -16,7 +16,15 @@ def main():
     builds = call("GET", f"{API}/builds?filter[app]={app}&sort=-uploadedDate&limit=4", tok)["data"]
     for b in builds:
         a = b["attributes"]
-        print("build", a.get("version"), a.get("processingState"), "uploaded", a.get("uploadedDate"), "expired", a.get("expired"))
+        print("build", a.get("version"), a.get("processingState"), "uploaded", a.get("uploadedDate"), "expired", a.get("expired"),
+              "encryption", a.get("usesNonExemptEncryption"))
+        try:
+            d = call("GET", f"{API}/builds/{b['id']}/buildBetaDetail", tok)["data"]["attributes"]
+            print("   beta:", json.dumps(d, ensure_ascii=False))
+            g = call("GET", f"{API}/builds/{b['id']}/betaGroups", tok)["data"]
+            print("   groups:", [x["attributes"].get("name") for x in g])
+        except urllib.error.HTTPError as e:
+            print("   beta detail failed:", e.code)
     try:
         subs = call("GET", f"{API}/apps/{app}/betaFeedbackCrashSubmissions?limit=5&sort=-createdDate", tok)["data"]
     except urllib.error.HTTPError as e:
