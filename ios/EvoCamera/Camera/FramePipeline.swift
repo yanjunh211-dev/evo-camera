@@ -22,6 +22,8 @@ final class FramePipeline {
     private var blurStart: Double?
     private var blurEnd: Double?
     private var awaitingNewFrame = false
+    private var pendingOpen = false
+    private static let openHold = 0.25
     private static let blurIn = 0.15, blurOut = 0.3, blurSigma: Double = 28
     /// 相机线程（切换动画要在相机停顿时也能动：重画上一帧）
     var queue: DispatchQueue?
@@ -36,6 +38,14 @@ final class FramePipeline {
     }
 
     func process(_ pb: CVPixelBuffer, time: CMTime) {
+        if pendingOpen {
+            // 第一帧糊着出来，等曝光、对焦稳一点再变清楚
+            pendingOpen = false
+            let now = CACurrentMediaTime()
+            blurStart = now - Self.blurIn
+            blurEnd = now + Self.openHold
+            awaitingNewFrame = false
+        }
         if awaitingNewFrame {
             // 至少完整糊上一次再变清楚（不停顿的切换也看得到过渡）
             awaitingNewFrame = false
@@ -65,6 +75,16 @@ final class FramePipeline {
             guard let self, self.blurEnd == nil, let s = self.blurStart, CACurrentMediaTime() - s >= 1.9 else { return }
             self.blurEnd = CACurrentMediaTime()
         }
+    }
+
+    /// 打开相机 / 切到后台（相机线程）：下次来的第一帧模糊出现，再慢慢变清楚。
+    /// 切后台时先把屏幕上这一帧糊上，回来时看到的就不是一张清楚的旧画面
+    func beginOpen() {
+        pendingOpen = true
+        let now = CACurrentMediaTime()
+        blurStart = now - Self.blurIn
+        blurEnd = nil
+        redisplay()
     }
 
     /// 相机配置做完（相机线程）：等下一帧新画面来了开始变清楚

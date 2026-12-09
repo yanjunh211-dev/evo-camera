@@ -101,6 +101,11 @@ final class CameraStore: ObservableObject {
         settings.$videoFormat.dropFirst().sink { [weak self] v in self?.camera.setVideoFormat(v) }.store(in: &bag)
         camera.setLivePhoto(settings.livePhoto)
         settings.$livePhoto.dropFirst().sink { [weak self] v in self?.camera.setLivePhoto(v) }.store(in: &bag)
+        // 打开相机、从后台回来：画面先模糊，镜头准备好再变清楚（和苹果相机一样）
+        let pl = pipeline, vq = camera.videoQueue
+        vq.async { pl.beginOpen() }
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { _ in vq.async { pl.beginOpen() } }.store(in: &bag)
         camera.start(mode: captureMode)
         motion.start()
     }
