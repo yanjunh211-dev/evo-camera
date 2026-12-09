@@ -1,0 +1,55 @@
+import Foundation
+
+/// 一组调色参数（和网页版 PARAMS 一一对应，默认值 = 原片不加工）
+struct FilterParams: Equatable, Codable {
+    var exposure: Double = 0      // -2 … 2
+    var contrast: Double = 1      // 0.5 … 1.6
+    var saturation: Double = 1    // 0 … 2
+    var temp: Double = 0          // -1 … 1  色温
+    var tint: Double = 0          // -1 … 1  色调
+    var fade: Double = 0          // 0 … 1   褪色
+    var grain: Double = 0         // 0 … 1   颗粒
+    var vignette: Double = 0      // 0 … 1   暗角
+    var highlights: Double = 0    // -1 … 1
+    var shadows: Double = 0       // -1 … 1
+    var sharpness: Double = 0     // 0 … 1
+    var strength: Double = 1      // 0 … 1   滤镜强度
+
+    static let natural = FilterParams()
+
+    var isNeutral: Bool { self == .natural }
+
+    /// 调节面板里的滑块定义
+    struct Slider: Identifiable {
+        let key: WritableKeyPath<FilterParams, Double>
+        let name: String   // L10n key
+        let range: ClosedRange<Double>
+        var id: String { name }
+    }
+
+    static let sliders: [Slider] = [
+        Slider(key: \.exposure, name: "exposure", range: -2...2),
+        Slider(key: \.contrast, name: "contrast", range: 0.5...1.6),
+        Slider(key: \.saturation, name: "saturation", range: 0...2),
+        Slider(key: \.temp, name: "temp", range: -1...1),
+        Slider(key: \.tint, name: "tint", range: -1...1),
+        Slider(key: \.highlights, name: "highlights", range: -1...1),
+        Slider(key: \.shadows, name: "shadows", range: -1...1),
+        Slider(key: \.sharpness, name: "sharpness", range: 0...1),
+        Slider(key: \.fade, name: "fade", range: 0...1),
+        Slider(key: \.grain, name: "grain", range: 0...1),
+        Slider(key: \.vignette, name: "vignette", range: 0...1),
+    ]
+}
+
+/// 滤镜预设。用户 2026-12-01 决定先只留"原片"，之后一个一个加：
+/// 新滤镜在 all 里加一行，并在 L10n 里加 p1、p2… 的中英文名。
+struct FilterPreset: Identifiable {
+    let id: Int
+    let params: FilterParams
+    var nameKey: String { "p\(id)" }
+
+    static let all: [FilterPreset] = [
+        FilterPreset(id: 0, params: .natural), // 原片：相机画面原样输出，不加任何风格
+    ]
+}

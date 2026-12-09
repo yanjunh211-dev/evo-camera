@@ -1,0 +1,103 @@
+# 每次改了 ios/ 里的代码，自动在苹果电脑（GitHub 提供的 macOS 机器）上编译一遍，检查有没有错。
+# 不需要任何密钥，也不会上传到 TestFlight。
+name: iOS build check
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios-*.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check translations for duplicate keys
+        # 字典里重复的键会让 App 一打开就崩，编译器查不出来
+        run: python3 ios/scripts/check_l10n.py ios/EvoCamera/Localization/L10n.swift
+
+      - name: Use the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version; echo "::notice::$(xcodebuild -version | tr "\n" " ")"
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Start an iPhone Simulator
+        # 选最新系统的 iPhone 模拟器先开起来（编译的同时开机），给相册、相机、麦克风权限，自动测试要用
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m: continue
+              v = (int(m.group(1)), int(m.group(2)))
+              for d in devices:
+                  if d["name"].startswith("iPhone") and (best is None or v > best[0]): best = (v, d["udid"], d["name"])
+          print(best[1] if best else "")
+          print(best, file=sys.stderr)')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          [ -n "$UDID" ] && xcrun simctl boot "$UDID" || true
+
+      - name: Build for iOS Simulator
+        run: |
+          set -o pipefail
+          cd ios
+          DEST="generic/platform=iOS Simulator"; [ -n "$UDID" ] && DEST="id=$UDID"
+          xcodebuild -project EvoCamera.xcodeproj -scheme EvoCamera \
+            -configuration Debug -sdk iphonesimulator \
+            -destination "$DEST" \
+            CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee build.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Live Photo test in the Simulator
+        # 在模拟器里真的存一张实况（照片 + 带声音的短片）进相册，检查系统认不认成实况
+        if: env.UDID != ''
+        run: |
+          set -o pipefail
+          cd ios
+          xcrun simctl bootstatus "$UDID" -b
+          # 先装上 App 再给权限（没装的 App 给权限不生效）
+          APP=$(ls -d ~/Library/Developer/Xcode/DerivedData/EvoCamera-*/Build/Products/Debug-iphonesimulator/EvoCamera.app | head -1)
+          xcrun simctl install "$UDID" "$APP" || true
+          for s in photos photos-add camera microphone; do
+            xcrun simctl privacy "$UDID" grant $s io.github.yanjunh211dev.evocamera || true
+          done
+          xcodebuild -project EvoCamera.xcodeproj -scheme EvoCamera -destination "id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee test.log \
+            | grep -E "LIVE-TEST|error|Test Case|Executed|TEST (EXECUTE )?(SUCCEEDED|FAILED)" || true
+          { grep -E "LIVE-TEST" test.log || true; } | while IFS= read -r line; do echo "::notice::$line"; done
+          { grep -E "error: -\[" test.log || true; } | sort -u | head -20 | while IFS= read -r line; do echo "::error::${line##*error: }"; done
+          grep -qE "TEST (EXECUTE )?SUCCEEDED" test.log
+
+      - name: Show compile errors
+        if: failure()
+        run: |
+          cd ios
+          grep -E "^/.*error:" build.log | sort -u | head -40 | while IFS= read -r line; do
+            f=$(echo "$line" | cut -d: -f1 | sed "s|$GITHUB_WORKSPACE/||"); l=$(echo "$line" | cut -d: -f2)
+            msg=$(echo "$line" | cut -d: -f4- )
+            echo "::error file=$f,line=$l::$msg"
+          done
+          grep -E "error:" build.log | sort -u | head -80
+
+      - name: Keep build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            ios/build.log
+            ios/test.log
+          retention-days: 7

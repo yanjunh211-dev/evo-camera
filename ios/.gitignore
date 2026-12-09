@@ -1,0 +1,6 @@
+EvoCamera.xcodeproj/
+EvoCamera/Info.plist
+build/
+DerivedData/
+*.xcuserstate
+__pycache__/

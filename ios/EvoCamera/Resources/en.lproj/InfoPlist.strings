@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "Evo Camera";
+"NSCameraUsageDescription" = "Evo Camera uses the camera to take photos and videos and to suggest framing on your device.";
+"NSMicrophoneUsageDescription" = "Evo Camera records sound with your videos.";
+"NSPhotoLibraryAddUsageDescription" = "Evo Camera saves your photos and videos to your library.";
