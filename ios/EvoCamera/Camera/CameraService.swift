@@ -1089,6 +1089,7 @@ final class CameraService: NSObject, ObservableObject {
             lines.append("live: supported \(self.photoOutput.isLivePhotoCaptureSupported) · enabled \(self.photoOutput.isLivePhotoCaptureEnabled) · setting \(self.livePhoto) · mic \(self.audioInput != nil)")
             lines.append("live probe: \(self.liveProbeNote) · audio blocks \(self.audioOutputBlocksLive.map(String.init) ?? "?") · preset \(self.session.sessionPreset.rawValue.replacingOccurrences(of: "AVCaptureSessionPreset", with: "")) · audio out \(self.session.outputs.contains(self.audioOutput))")
             lines.append("last switch: \(self.gapMeter.summary)")
+            lines.append("last video: \(VideoRecorder.lastStats.get())")
             if let d {
                 let video = self.resolvedVideo(self.videoOptions(of: d))
                 lines.append("4:3 formats (size · max fps · photo · live · can record \(video?.id ?? "-")):")

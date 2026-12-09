@@ -14,6 +14,8 @@ final class FramePipeline {
     let lastFrameAspect = Locked<CGFloat>(3.0 / 4)
     /// 最近一帧相机画面：切换拍照 / 录像时按新的取景比例马上重画一次（见 redisplay）
     private let lastFrame = Locked<CVPixelBuffer?>(nil)
+    /// 录像时上一次刷新取景的时间（秒）
+    private let lastShown = Locked<Double>(-1)
 
     /// 不录像时取景画面调色的最大宽度（像素）。录像时按录像的输出大小（4K 就是全分辨率）
     static let previewWidth: CGFloat = 1600
@@ -56,9 +58,18 @@ final class FramePipeline {
                 .concatenating(CGAffineTransform(scaleX: s, y: s)))
         img = FilterEngine.apply(img, st.params, grainScale: img.extent.height / 1920)
         img = FilterEngine.finish(img, st.params)
-        // 录像时先写进视频，再把写好的这一帧拿来显示：滤镜只算一次（4K 时很重要），看到的就是录到的
-        if let rec, let written = rec.appendVideo(img, time: time, context: context) {
-            preview.display(rec.image(of: written))
+        // 录像时先写进视频，再把写好的这一帧拿来显示：滤镜只算一次（4K 时很重要），看到的就是录到的。
+        // 写视频不等 GPU（见 VideoRecorder），取景最多 60 帧刷新，省下 GPU 给 120 帧录像
+        if let rec {
+            let preview = self.preview, lastShown = self.lastShown
+            rec.appendVideo(img, time: time, context: context) { pb in
+                let t = time.seconds
+                var show = false
+                lastShown.update { last in
+                    if t - last >= 1.0 / 65 || t < last { last = t; show = true }
+                }
+                if show { preview.display(rec.image(of: pb)) }
+            }
         } else {
             preview.display(img)
         }

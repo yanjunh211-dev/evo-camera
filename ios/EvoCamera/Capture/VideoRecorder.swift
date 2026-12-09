@@ -3,6 +3,8 @@ import CoreImage
 
 /// 带滤镜的录像：把处理好的每一帧（和麦克风声音）写成 .mov 文件。
 /// appendVideo / appendAudio 都在相机线程调用。
+/// 120 帧时每帧只有 8 毫秒：相机线程只把这一帧交给 GPU 就返回，等 GPU 算完、写进文件在另一条线程做，
+/// 几帧同时在算（以前每帧都等 GPU 算完再收下一帧，4K 120 实际只写进约 60 帧）。
 final class VideoRecorder {
     let url: URL
     private let writer: AVAssetWriter
@@ -11,8 +13,18 @@ final class VideoRecorder {
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     /// 输出画面大小（竖拍：1080×1920 或 2160×3840）
     let size: CGSize
-    private var started = false
-    private var finished = false
+    private let started = Locked(false)
+    private let finished = Locked(false)
+    /// 写文件的线程：等 GPU 算完一帧就按顺序写进去；声音也在这里写，和结束录像不会撞
+    private let writeQueue = DispatchQueue(label: "evo.recorder.write", qos: .userInteractive)
+    /// 正在 GPU 上算的帧数；太多（GPU 跟不上）就丢新来的帧
+    private let inFlight = Locked(0)
+    private static let maxInFlight = 3
+    /// 上一段录像实际写进去多少帧（隐藏诊断页用）
+    static let lastStats = Locked("no recording yet")
+    private var writtenFrames = 0, droppedFrames = 0
+    private var firstTime = CMTime.invalid, lastTime = CMTime.invalid
+    private let targetFPS: Int
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     /// - fps: 录像帧率（决定码率）
@@ -20,6 +32,7 @@ final class VideoRecorder {
     init(size: CGSize, fps: Int, transform: CGAffineTransform, withAudio: Bool) throws {
         let w = Int(size.width) & ~1, h = Int(size.height) & ~1
         self.size = CGSize(width: w, height: h)
+        targetFPS = fps
         url = FileManager.default.temporaryDirectory.appendingPathComponent("evo-\(UUID().uuidString).mov")
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         // HEVC 码率按每秒像素数算，和系统相机差不多：4K 30 帧约 27 Mbps，4K 60 帧约 55 Mbps
@@ -51,24 +64,42 @@ final class VideoRecorder {
         } else { audioIn = nil }
     }
 
-    /// 写一帧。返回写进去的那一帧（取景直接拿它显示，不用再算一遍滤镜）；这一帧没写就返回 nil
+    /// 写一帧：交给 GPU 就返回，算完后在写文件线程写进去，再把写进去的那一帧交给 written（取景直接拿它显示，不用再算一遍滤镜）。
+    /// 返回 false：这一帧没写（GPU 忙不过来或已结束）
     @discardableResult
-    func appendVideo(_ image: CIImage, time: CMTime, context: CIContext) -> CVPixelBuffer? {
-        guard !finished else { return nil }
-        if !started {
-            guard writer.startWriting() else { return nil }
+    func appendVideo(_ image: CIImage, time: CMTime, context: CIContext, written: @escaping (CVPixelBuffer) -> Void) -> Bool {
+        guard !finished.get() else { return false }
+        if !started.get() {
+            guard writer.startWriting() else { return false }
             writer.startSession(atSourceTime: time)
-            started = true
+            started.set(true)
         }
-        guard videoIn.isReadyForMoreMediaData, let pool = adaptor.pixelBufferPool else { return nil }
+        guard inFlight.get() < Self.maxInFlight, let pool = adaptor.pixelBufferPool else {
+            writeQueue.async { [self] in droppedFrames += 1 }
+            return false
+        }
         var pb: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
-        guard let pb else { return nil }
+        guard let pb else { return false }
         // 画面缩放到输出大小
         let e = image.extent
         let scaled = image.transformed(by: CGAffineTransform(scaleX: size.width / e.width, y: size.height / e.height))
-        context.render(scaled, to: pb, bounds: CGRect(origin: .zero, size: size), colorSpace: colorSpace)
-        return adaptor.append(pb, withPresentationTime: time) ? pb : nil
+        let dest = CIRenderDestination(pixelBuffer: pb)
+        dest.colorSpace = colorSpace
+        guard let task = try? context.startTask(toRender: scaled, from: CGRect(origin: .zero, size: size), to: dest, at: .zero) else { return false }
+        inFlight.update { $0 += 1 }
+        writeQueue.async { [self] in
+            defer { inFlight.update { $0 -= 1 } }
+            _ = try? task.waitUntilCompleted()
+            guard !finished.get(), videoIn.isReadyForMoreMediaData, adaptor.append(pb, withPresentationTime: time) else {
+                droppedFrames += 1; return
+            }
+            writtenFrames += 1
+            if !firstTime.isValid { firstTime = time }
+            lastTime = time
+            written(pb)
+        }
+        return true
     }
 
     /// 写进去的帧当成图像（按写入时的色彩空间读）
@@ -77,18 +108,28 @@ final class VideoRecorder {
     }
 
     func appendAudio(_ sb: CMSampleBuffer) {
-        guard started, !finished, let a = audioIn, a.isReadyForMoreMediaData else { return }
-        a.append(sb)
+        guard started.get(), audioIn != nil else { return }
+        writeQueue.async { [self] in
+            guard !finished.get(), let a = audioIn, a.isReadyForMoreMediaData else { return }
+            a.append(sb)
+        }
     }
 
     /// 结束录像，返回文件位置（没录到画面就返回 nil）
+    /// 还在 GPU 上算的帧先写完再结束
     func finish(completion: @escaping (URL?) -> Void) {
-        guard started, !finished else { finished = true; completion(nil); return }
-        finished = true
-        videoIn.markAsFinished()
-        audioIn?.markAsFinished()
-        writer.finishWriting { [writer, url] in
-            completion(writer.status == .completed ? url : nil)
+        writeQueue.async { [self] in
+            guard started.get(), !finished.get() else { finished.set(true); completion(nil); return }
+            finished.set(true)
+            let span = firstTime.isValid ? (lastTime - firstTime).seconds : 0
+            let fps = span > 0 ? Double(writtenFrames - 1) / span : 0
+            Self.lastStats.set(String(format: "%dx%d target %d · wrote %d frames in %.1fs = %.1f fps · dropped %d",
+                                      Int(size.width), Int(size.height), targetFPS, writtenFrames, span, fps, droppedFrames))
+            videoIn.markAsFinished()
+            audioIn?.markAsFinished()
+            writer.finishWriting { [writer, url] in
+                completion(writer.status == .completed ? url : nil)
+            }
         }
     }
 }
