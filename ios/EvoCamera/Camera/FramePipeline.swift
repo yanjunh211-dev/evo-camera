@@ -76,7 +76,7 @@ final class FramePipeline {
     private func blurAmount(_ now: Double) -> Double {
         guard let s = blurStart else { return 0 }
         let up = min(1, (now - s) / Self.blurIn)
-        guard let e = blurEnd else { return up }
+        guard let e = blurEnd, now >= e else { return up }
         let atEnd = min(1, (e - s) / Self.blurIn)
         let v = atEnd * (1 - (now - e) / Self.blurOut)
         if v <= 0 { blurStart = nil; blurEnd = nil; return 0 }
