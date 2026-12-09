@@ -53,7 +53,28 @@ def main():
     apps = call("GET", f"{API}/apps?filter[bundleId]={BUNDLE_ID}", tok)["data"]
     if not apps:
         print("没找到 App，跳过"); return
-    builds = call("GET", f"{API}/builds?filter[app]={apps[0]['id']}&filter[expired]=false&limit=200", tok)["data"]
+    # 先等新版本在苹果那边处理完、对测试员开放，再让旧版本过期（不然中间一段时间 TestFlight 里一个能装的都没有）
+    app = apps[0]["id"]
+    for _ in range(60):
+        tok = token()
+        cur = [b for b in call("GET", f"{API}/builds?filter[app]={app}&filter[version]={current}&limit=5", tok)["data"]]
+        state = cur[0]["attributes"].get("processingState") if cur else "NOT_FOUND"
+        beta = ""
+        if cur:
+            try:
+                beta = call("GET", f"{API}/builds/{cur[0]['id']}/buildBetaDetail", tok)["data"]["attributes"].get("internalBuildState", "")
+            except Exception:
+                pass
+        print(f"build {current}: {state} {beta}", flush=True)
+        if state == "VALID" and beta == "IN_BETA_TESTING":
+            print(f"BUILD_READY build {current} 已经可以在 TestFlight 安装")
+            break
+        if state in ("FAILED", "INVALID"):
+            print("苹果处理失败，不过期旧版本"); return
+        time.sleep(30)
+    else:
+        print("等了 30 分钟还没处理完，先不过期旧版本"); return
+    builds = call("GET", f"{API}/builds?filter[app]={app}&filter[expired]=false&limit=200", tok)["data"]
     old = [b for b in builds if b["attributes"]["version"].isdigit() and int(b["attributes"]["version"]) < current]
     for b in old:
         call("PATCH", f"{API}/builds/{b['id']}", tok,
