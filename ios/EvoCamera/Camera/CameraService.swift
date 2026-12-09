@@ -435,6 +435,10 @@ final class CameraService: NSObject, ObservableObject {
             // 直接用相机原生的 YUV 格式，省掉每帧转 BGRA 的开销（Core Image 和 Vision 都能直接读）
             videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
             videoOutput.alwaysDiscardsLateVideoFrames = true
+            // 一直给完整大小的画面。默认会自己在"屏幕大小"和完整大小之间切换（照片预设 / 实况时 1320×1760 ↔ 1440×1920），
+            // 换的那一下取景会忽然变大再缩回（用户 2026-12-09 遇到）
+            videoOutput.automaticallyConfiguresOutputBufferDimensions = false
+            videoOutput.deliversPreviewSizedOutputBuffers = false
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
         }

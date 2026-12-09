@@ -19,13 +19,14 @@ final class VideoRecorder {
     private let writeQueue = DispatchQueue(label: "evo.recorder.write", qos: .userInteractive)
     /// 正在 GPU 上算的帧数；太多（GPU 跟不上）就丢新来的帧
     private let inFlight = Locked(0)
-    private static let maxInFlight = 3
+    private static let maxInFlight = 4
     /// 上一段录像实际写进去多少帧（隐藏诊断页用）
     static let lastStats = Locked("no recording yet")
-    private var writtenFrames = 0, droppedFrames = 0
+    private var writtenFrames = 0, droppedFrames = 0, busyFrames = 0
     private var firstTime = CMTime.invalid, lastTime = CMTime.invalid
     private let targetFPS: Int
-    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    /// 直接算成编码器要的 YUV（4K 120 时比 BGRA 省一半多的内存带宽，编码器也不用再转一次）
+    private let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
 
     /// - fps: 录像帧率（决定码率）
     /// - transform: 横拿手机录像时，给视频加旋转标记，播放时自动转正
@@ -41,12 +42,16 @@ final class VideoRecorder {
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: w,
             AVVideoHeightKey: h,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate, AVVideoExpectedSourceFrameRateKey: fps],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate, AVVideoExpectedSourceFrameRateKey: fps,
+                                              AVVideoAllowFrameReorderingKey: fps <= 60],
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                                        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                                        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
         ])
         videoIn.expectsMediaDataInRealTime = true
         videoIn.transform = transform
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferWidthKey as String: w,
             kCVPixelBufferHeightKey as String: h,
             kCVPixelBufferMetalCompatibilityKey as String: true,
@@ -75,12 +80,15 @@ final class VideoRecorder {
             started.set(true)
         }
         guard inFlight.get() < Self.maxInFlight, let pool = adaptor.pixelBufferPool else {
-            writeQueue.async { [self] in droppedFrames += 1 }
+            writeQueue.async { [self] in busyFrames += 1 }
             return false
         }
         var pb: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
         guard let pb else { return false }
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
         // 画面缩放到输出大小
         let e = image.extent
         let scaled = image.transformed(by: CGAffineTransform(scaleX: size.width / e.width, y: size.height / e.height))
@@ -104,7 +112,7 @@ final class VideoRecorder {
 
     /// 写进去的帧当成图像（按写入时的色彩空间读）
     func image(of pb: CVPixelBuffer) -> CIImage {
-        CIImage(cvPixelBuffer: pb, options: [.colorSpace: colorSpace])
+        CIImage(cvPixelBuffer: pb)
     }
 
     func appendAudio(_ sb: CMSampleBuffer) {
@@ -123,8 +131,8 @@ final class VideoRecorder {
             finished.set(true)
             let span = firstTime.isValid ? (lastTime - firstTime).seconds : 0
             let fps = span > 0 ? Double(writtenFrames - 1) / span : 0
-            Self.lastStats.set(String(format: "%dx%d target %d · wrote %d frames in %.1fs = %.1f fps · dropped %d",
-                                      Int(size.width), Int(size.height), targetFPS, writtenFrames, span, fps, droppedFrames))
+            Self.lastStats.set(String(format: "%dx%d target %d · wrote %d frames in %.1fs = %.1f fps · gpu busy %d · encoder busy %d",
+                                      Int(size.width), Int(size.height), targetFPS, writtenFrames, span, fps, busyFrames, droppedFrames))
             videoIn.markAsFinished()
             audioIn?.markAsFinished()
             writer.finishWriting { [writer, url] in
