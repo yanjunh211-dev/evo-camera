@@ -31,6 +31,8 @@ final class CameraService: NSObject, ObservableObject {
     /// 相机画面回调（在 videoQueue 上）
     var onVideoFrame: ((CVPixelBuffer, CMTime) -> Void)?
     var onAudioSample: ((CMSampleBuffer) -> Void)?
+    /// 切换（前后镜头、拍照 / 录像、录像格式、实况）开始 true / 配置做完 false：取景做模糊过渡（用户 2026-12-09 要的）
+    var onTransition: ((Bool) -> Void)?
     let videoQueue = DispatchQueue(label: "evo.camera.video", qos: .userInteractive)
 
     private let sessionQueue = DispatchQueue(label: "evo.camera.session")
@@ -535,6 +537,12 @@ final class CameraService: NSObject, ObservableObject {
             self.livePhoto = on
             guard self.configured else { return }
             if on { self.ensureMic() }
+            self.withTransition { self.applyLiveFormat(on) }
+        }
+    }
+
+    private func applyLiveFormat(_ on: Bool) {
+        do {
             // 现在的格式拍不了实况（比如为了录像格式选的那个）：换到能拍实况的格式，只有这种情况会停一下
             guard self.mode == .photo, !self.usingLenses, let d = self.device else { return }
             if on, !self.photoOutput.isLivePhotoCaptureSupported,
@@ -553,7 +561,9 @@ final class CameraService: NSObject, ObservableObject {
             let on = on && Self.maxResAvailable
             guard on != self.maxRes else { return }
             self.maxRes = on
-            if self.configured, self.currentPosition == .back, self.mode == .photo { self.configure(position: .back, mode: .photo) }
+            if self.configured, self.currentPosition == .back, self.mode == .photo {
+                self.withTransition { self.configure(position: .back, mode: .photo) }
+            }
         }
     }
 
@@ -573,7 +583,7 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             guard self.configured, mode != self.mode else { self.mode = mode; return }
             self.mode = mode
-            self.measuredFormatChange(mode == .video ? "photo→video" : "video→photo")
+            self.withTransition { self.measuredFormatChange(mode == .video ? "photo→video" : "video→photo") }
             if mode == .video { self.ensureMic() }
         }
     }
@@ -583,8 +593,16 @@ final class CameraService: NSObject, ObservableObject {
         sessionQueue.async {
             self.preferredVideo = id
             self.publishVideoOptions()
-            if self.configured, self.mode == .video { self.measuredFormatChange("video format \(id)") }
+            if self.configured, self.mode == .video { self.withTransition { self.measuredFormatChange("video format \(id)") } }
         }
+    }
+
+    /// 切换时取景先模糊、换好后新画面再清晰（sessionQueue）
+    private func withTransition(_ work: () -> Void) {
+        let show = session.isRunning
+        if show { onTransition?(true) }
+        work()
+        if show { onTransition?(false) }
     }
 
     /// 换格式，同时记下换了什么、画面停了多久（隐藏诊断页用）
@@ -787,7 +805,7 @@ final class CameraService: NSObject, ObservableObject {
 
     func flip() {
         sessionQueue.async {
-            self.configure(position: self.currentPosition == .back ? .front : .back, mode: self.mode)
+            self.withTransition { self.configure(position: self.currentPosition == .back ? .front : .back, mode: self.mode) }
         }
     }
 
