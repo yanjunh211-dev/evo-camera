@@ -309,6 +309,7 @@ final class CameraService: NSObject, ObservableObject {
             if found.isEmpty {
                 session.beginConfiguration()
                 session.sessionPreset = .photo
+                syncBufferDimensions()
                 session.commitConfiguration()
                 livePhotoPreset = photoOutput.isLivePhotoCaptureSupported
                 LiveFormats.photoPresetWorks = livePhotoPreset
@@ -437,10 +438,6 @@ final class CameraService: NSObject, ObservableObject {
             // 直接用相机原生的 YUV 格式，省掉每帧转 BGRA 的开销（Core Image 和 Vision 都能直接读）
             videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
             videoOutput.alwaysDiscardsLateVideoFrames = true
-            // 一直给完整大小的画面。默认会自己在"屏幕大小"和完整大小之间切换（照片预设 / 实况时 1320×1760 ↔ 1440×1920），
-            // 换的那一下取景会忽然变大再缩回（用户 2026-12-09 遇到）
-            videoOutput.automaticallyConfiguresOutputBufferDimensions = false
-            videoOutput.deliversPreviewSizedOutputBuffers = false
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
         }
@@ -505,7 +502,20 @@ final class CameraService: NSObject, ObservableObject {
     /// 拍照输出只在拍照模式接上：录像用的高帧率格式不一定能拍照，接着反而可能让配置失败
     private var wantsPhotoOutput: Bool { mode == .photo || photoFormatActive }
 
+    /// 取景画面大小。照片预设（实况）下系统默认会在"屏幕大小"和完整大小之间来回切（1320×1760 ↔ 1440×1920），
+    /// 切的那一下取景忽然变大再缩回（用户 2026-12-09 遇到）：照片预设时固定成屏幕大小。
+    /// 不能固定成完整大小：build 52 那样做实况就拍不了了（4032×3024 的取景画面太大）。其他时候交给系统（录像要完整大小）
+    private func syncBufferDimensions() {
+        if session.sessionPreset == .photo {
+            if videoOutput.automaticallyConfiguresOutputBufferDimensions { videoOutput.automaticallyConfiguresOutputBufferDimensions = false }
+            if !videoOutput.deliversPreviewSizedOutputBuffers { videoOutput.deliversPreviewSizedOutputBuffers = true }
+        } else if !videoOutput.automaticallyConfiguresOutputBufferDimensions {
+            videoOutput.automaticallyConfiguresOutputBufferDimensions = true
+        }
+    }
+
     private func syncPhotoOutput(for d: AVCaptureDevice) {
+        syncBufferDimensions()
         let has = session.outputs.contains(photoOutput)
         guard wantsPhotoOutput else {
             if has { session.removeOutput(photoOutput) }
