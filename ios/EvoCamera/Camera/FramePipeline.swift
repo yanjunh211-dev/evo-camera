@@ -35,8 +35,8 @@ final class FramePipeline {
     /// 打开相机：第一帧来了先糊着，过一会儿再变清楚
     private var pendingOpen = false
     private var ticking = false
-    /// 用户 2026-12-09：模糊要更能盖住卡顿 → 糊得更快、更重、清楚得更慢
-    private static let hideTime = 0.22, revealTime = 0.5, openHold = 0.2, blurSigma: Double = 52, dim = -0.6
+    /// 用户 2026-12-09：build 71 的模糊太重 → 轻一点（像系统相机那样淡淡一层），曲线更顺
+    private static let hideTime = 0.2, revealTime = 0.42, openHold = 0.2, blurSigma: Double = 22, dim = -0.18
     /// 换好之后，新画面要连续这么多帧尺寸不变、并且过了 settleTime 才开始变清楚：
     /// 刚换完的几帧可能是系统还在调整的画面（开关实况时会"放大一下再缩回"），这些帧藏在模糊后面不露出来
     private static let settleFrames = 6, settleTime = 0.18
@@ -194,7 +194,7 @@ final class FramePipeline {
     private static func veiled(_ img: CIImage, _ amount: Double) -> CIImage {
         guard amount > 0.001 else { return img }
         let e = img.extent
-        let t = amount * amount * (3 - 2 * amount)
+        let t = amount * amount * amount * (amount * (amount * 6 - 15) + 10)
         return img.clampedToExtent()
             .applyingGaussianBlur(sigma: blurSigma * t)
             .applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: dim * t])
@@ -223,7 +223,7 @@ final class FramePipeline {
                 img = Self.veiled(img, hiddenAmount(now))
             case .revealing(let s, let from):
                 let p = min(1, (now - s) / Self.revealTime)
-                let ease = p * p * (3 - 2 * p)
+                let ease = p * p * p * (p * (p * 6 - 15) + 10)
                 if p >= 1 {
                     phase = .idle
                     snapshot = nil
