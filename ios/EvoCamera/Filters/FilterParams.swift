@@ -61,6 +61,6 @@ struct FilterPreset: Identifiable {
         FilterPreset(id: 4, params: FilterParams(grain: 0.1, vignette: 0.2, look: 4)), // 曼哈顿（通透微暖）
         FilterPreset(id: 5, params: FilterParams(vignette: 0.45, clarity: 0.12, look: 5)), // 暗调（暗、冷灰、颜色收）
         FilterPreset(id: 6, params: FilterParams(vignette: 0.25, look: 6)), // 光影（压暗 + 暖色受光面提亮）
-        FilterPreset(id: 7, params: FilterParams(look: 7)), // 晴空（动画感：明亮、青蓝天空、黄绿树）
+        FilterPreset(id: 7, params: FilterParams(look: 7)), // 秒速（动画感：明亮、青蓝天空、黄绿树）
     ]
 }
