@@ -29,7 +29,7 @@ struct Tr {
         "strength": "Filter strength", "exposure": "Exposure", "contrast": "Contrast", "saturation": "Saturation",
         "temp": "Warmth", "tint": "Tint", "highlights": "Highlights", "shadows": "Shadows", "sharpness": "Sharpness",
         "fade": "Fade", "grain": "Grain", "vignette": "Vignette", "edReset": "Reset",
-        "p0": "Natural", "p1": "Los Angeles",
+        "p0": "Natural", "p1": "Los Angeles", "p2": "Vintage Film", "p3": "Cyberpunk",
         "stTone": "Tone", "stColor": "Color", "stIntensity": "Intensity",
         "stLight": "Light", "stDark": "Dark", "stMuted": "Soft", "stRich": "Rich",
         // 设置
@@ -65,7 +65,7 @@ struct Tr {
         "strength": "滤镜强度", "exposure": "曝光", "contrast": "对比", "saturation": "饱和",
         "temp": "色温", "tint": "色调", "highlights": "高光", "shadows": "阴影", "sharpness": "锐度",
         "fade": "褪色", "grain": "颗粒", "vignette": "暗角", "edReset": "重置",
-        "p0": "原片", "p1": "洛杉矶",
+        "p0": "原片", "p1": "洛杉矶", "p2": "复古胶片", "p3": "赛博朋克",
         "stTone": "影调", "stColor": "颜色", "stIntensity": "强度",
         "stLight": "亮", "stDark": "暗", "stMuted": "淡", "stRich": "浓",
         "sectCompose": "构图", "optGrid": "三分线网格", "optLevel": "水平仪",
