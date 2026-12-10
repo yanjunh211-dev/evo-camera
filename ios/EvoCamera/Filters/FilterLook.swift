@@ -14,13 +14,14 @@ struct FilterLook {
 
     static let natural = FilterLook(curveX: [0, 1], curveY: [0, 1], saturation: 1, shadowTint: .zero, highlightTint: .zero)
 
-    /// 曼哈顿：按用户用飓风相机拍的"原图 + 曼哈顿"对比逐像素拟合（2026-12-09，室内一对）
+    /// 曼哈顿：黑色微微抬起的雾面感、暗部偏青、亮部偏暖琥珀、饱和稍降。
+    /// 起点是飓风相机对比图拟合的结果，用户 2026-12-09 说"自由发挥"后加强了青橙分离和对比
     static let manhattan = FilterLook(
-        curveX: [0, 0.15, 0.35, 0.55, 0.75, 0.9, 1],
-        curveY: [0.035, 0.10, 0.285, 0.50, 0.685, 0.815, 0.91],
-        saturation: 0.74,
-        shadowTint: SIMD3(0, -0.002, -0.012),
-        highlightTint: SIMD3(0, 0, 0.012))
+        curveX: [0, 0.12, 0.3, 0.5, 0.7, 0.88, 1],
+        curveY: [0.055, 0.08, 0.21, 0.44, 0.70, 0.87, 0.94],
+        saturation: 0.78,
+        shadowTint: SIMD3(-0.06, 0.01, 0.04),
+        highlightTint: SIMD3(0.06, 0.025, -0.05))
 
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
