@@ -37,15 +37,15 @@ struct FilterLook {
         highlightTint: SIMD3(0.08, 0.05, -0.04),
         mix: [1.04, 0.03, 0, 0, 1.0, 0.02, 0.04, 0.08, 0.84])
 
-    /// 赛博朋克（用户 2026-12-09 选定，去掉了粉色）：高对比高饱和、蓝色推成亮青、暗部偏蓝紫
+    /// 赛博朋克（用户 2026-12-09 选定，去掉粉色；随后说"淡点" → 对比、饱和、青色都收了一些）：蓝色偏亮青、暗部偏蓝紫
     static let cyberpunk = FilterLook(
         curveX: [0, 0.15, 0.35, 0.55, 0.75, 0.9, 1],
-        curveY: [0.01, 0.05, 0.22, 0.48, 0.76, 0.92, 0.98],
-        saturation: 1.25,
-        shadowTint: SIMD3(0.01, -0.01, 0.09),
-        highlightTint: SIMD3(0.03, 0, 0),
-        teal: 0.7,
-        mix: [1.0, 0, 0, 0, 0.9, 0.1, 0, 0.05, 1.1])
+        curveY: [0.015, 0.08, 0.27, 0.51, 0.76, 0.91, 0.97],
+        saturation: 1.1,
+        shadowTint: SIMD3(0.005, -0.005, 0.06),
+        highlightTint: SIMD3(0.02, 0, 0),
+        teal: 0.45,
+        mix: [1.0, 0, 0, 0, 0.94, 0.06, 0, 0.03, 1.06])
 
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
