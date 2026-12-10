@@ -41,6 +41,13 @@ enum FilterEngine {
         if p.sharpness > 0.001 {
             c = c.applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: p.sharpness * 1.2, kCIInputRadiusKey: 1.5])
         }
+        if p.clarity > 0.001 {
+            // 通透：大半径 unsharp（半径按画面宽 3%，取景/拍照大小不同效果一致）
+            c = c.applyingFilter("CIUnsharpMask", parameters: [
+                kCIInputRadiusKey: max(4, extent.width * 0.03),
+                kCIInputIntensityKey: p.clarity,
+            ]).cropped(to: extent)
+        }
         if p.grain > 0.001 {
             // 颗粒：随机噪点，中心化后叠加
             let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!

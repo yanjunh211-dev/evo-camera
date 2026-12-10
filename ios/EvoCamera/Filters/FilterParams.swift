@@ -13,6 +13,7 @@ struct FilterParams: Equatable, Codable {
     var highlights: Double = 0    // -1 … 1
     var shadows: Double = 0       // -1 … 1
     var sharpness: Double = 0     // 0 … 1
+    var clarity: Double = 0       // 0 … 1   通透（大半径局部反差，不加细碎颗粒）
     var strength: Double = 1      // 0 … 1   滤镜强度
     var look: Int = 0             // 滤镜底色编号（FilterLook.of），0 = 原片
     var tone: Double = 0          // -1 … 1  调色盘上下：影调（亮 / 暗）
@@ -58,5 +59,6 @@ struct FilterPreset: Identifiable {
         FilterPreset(id: 2, params: FilterParams(grain: 0.45, vignette: 0.3, look: 2)), // 复古胶片（暖黄褪色 + 颗粒）
         FilterPreset(id: 3, params: FilterParams(vignette: 0.3, look: 3)), // 赛博朋克（亮青 + 蓝紫暗部）
         FilterPreset(id: 4, params: FilterParams(grain: 0.1, vignette: 0.2, look: 4)), // 曼哈顿（通透微暖）
+        FilterPreset(id: 5, params: FilterParams(vignette: 0.45, clarity: 0.12, look: 5)), // 暗调（暗、冷灰、颜色收）
     ]
 }

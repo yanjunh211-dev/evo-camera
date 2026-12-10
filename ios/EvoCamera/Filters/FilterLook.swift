@@ -56,6 +56,15 @@ struct FilterLook {
         highlightTint: SIMD3(0.03, 0.015, -0.021),
         mix: [1.048, -0.012, -0.018, -0.006, 1.0, 0.0, -0.018, 0.0, 1.03])
 
+    /// 暗调（用户 2026-12-10 定稿，三选一里的 B）：黑压深、中间调下沉、高光保住、颜色收、微冷
+    static let dark = FilterLook(
+        curveX: [0, 0.12, 0.3, 0.5, 0.7, 0.85, 1],
+        curveY: [0, 0.01, 0.09, 0.29, 0.55, 0.76, 0.96],
+        saturation: 0.75,
+        shadowTint: SIMD3(-0.01, 0, 0.015),
+        highlightTint: SIMD3(-0.005, 0, 0.01),
+        mix: [0.96, 0.04, 0, 0, 1, 0, 0, 0.03, 1.0])
+
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
         switch id {
@@ -63,6 +72,7 @@ struct FilterLook {
         case 2: return .vintageFilm
         case 3: return .cyberpunk
         case 4: return .manhattan
+        case 5: return .dark
         default: return .natural
         }
     }
