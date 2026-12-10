@@ -15,6 +15,8 @@ struct FilterLook {
     var teal: Double = 0
     /// 通道混合（行 = 输出 R/G/B，列 = 输入 R/G/B），nil = 不混
     var mix: [Double]? = nil
+    /// 暖色（红多于蓝）单独提亮的量，像阳光照到的墙面发光，0 = 不提
+    var glow: Double = 0
 
     static let natural = FilterLook(curveX: [0, 1], curveY: [0, 1], saturation: 1, shadowTint: .zero, highlightTint: .zero)
 
@@ -65,6 +67,17 @@ struct FilterLook {
         highlightTint: SIMD3(-0.005, 0, 0.01),
         mix: [0.96, 0.04, 0, 0, 1, 0, 0, 0.03, 1.0])
 
+    /// 光影（用户 2026-12-10 给的"光影"调色教程 + 两组前后对比图逐像素拟合）：
+    /// 整体压暗、暗部扎实；被阳光照到的暖色单独提亮（glow）；暗部微暖、高光偏冷蓝
+    static let lightShadow = FilterLook(
+        curveX: [0, 0.12, 0.3, 0.5, 0.7, 0.85, 1],
+        curveY: [0.033, 0.07, 0.144, 0.25, 0.358, 0.531, 1],
+        saturation: 0.822,
+        shadowTint: SIMD3(-0.06, -0.064, -0.065),
+        highlightTint: SIMD3(-0.014, 0.033, 0.15),
+        mix: [1.066, 0.045, -0.127, -0.003, 1.007, -0.071, -0.044, -0.059, 0.884],
+        glow: 0.768)
+
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
         switch id {
@@ -73,6 +86,7 @@ struct FilterLook {
         case 3: return .cyberpunk
         case 4: return .manhattan
         case 5: return .dark
+        case 6: return .lightShadow
         default: return .natural
         }
     }
@@ -103,6 +117,10 @@ struct FilterLook {
         if teal > 0 {
             let d = min(1, max(0, c.z - c.x))
             c += SIMD3(-0.15, 0.35, -0.05) * (d * teal)
+        }
+        if glow > 0 {
+            let d = min(1, max(0, c.x - c.z))
+            c += SIMD3(1, 0.75, 0.3) * (d * glow)
         }
         c = simd_clamp(c, .zero, SIMD3(repeating: 1))
 

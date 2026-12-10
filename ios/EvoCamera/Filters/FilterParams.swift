@@ -60,5 +60,6 @@ struct FilterPreset: Identifiable {
         FilterPreset(id: 3, params: FilterParams(vignette: 0.3, look: 3)), // 赛博朋克（亮青 + 蓝紫暗部）
         FilterPreset(id: 4, params: FilterParams(grain: 0.1, vignette: 0.2, look: 4)), // 曼哈顿（通透微暖）
         FilterPreset(id: 5, params: FilterParams(vignette: 0.45, clarity: 0.12, look: 5)), // 暗调（暗、冷灰、颜色收）
+        FilterPreset(id: 6, params: FilterParams(vignette: 0.25, look: 6)), // 光影（压暗 + 暖色受光面提亮）
     ]
 }
