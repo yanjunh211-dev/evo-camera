@@ -47,12 +47,22 @@ struct FilterLook {
         teal: 0.4825,
         mix: [0.987, 0.013, 0, 0, 0.979, 0.021, 0, 0.03, 1.0535])
 
+    /// 曼哈顿（用户 2026-12-10 定稿：方案 B 降强度）：通透清爽、微暖高光、略增饱和
+    static let manhattan = FilterLook(
+        curveX: [0, 0.15, 0.35, 0.55, 0.75, 0.9, 1],
+        curveY: [0, 0.096, 0.302, 0.544, 0.78, 0.918, 0.988],
+        saturation: 1.15,
+        shadowTint: SIMD3(0, 0, 0.015),
+        highlightTint: SIMD3(0.03, 0.015, -0.021),
+        mix: [1.048, -0.012, -0.018, -0.006, 1.0, 0.0, -0.018, 0.0, 1.03])
+
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
         switch id {
         case 1: return .losAngeles
         case 2: return .vintageFilm
         case 3: return .cyberpunk
+        case 4: return .manhattan
         default: return .natural
         }
     }
