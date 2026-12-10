@@ -86,7 +86,7 @@ struct ToolPanelView: View {
             case .wb:
                 panel { whiteBalanceRow }
             case .filter:
-                panel { FilterStrip(store: store) }
+                panel { FilterPanel(store: store) }
             }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.88), value: store.openPanel)
@@ -173,14 +173,42 @@ struct FilterStrip: View {
     }
 }
 
-/// 滤镜样图：内置的一张小样图（暖色天空 + 地面）套上滤镜，只算一次，不读取景画面
+/// 滤镜样图：内置的一张小样图（天空 + 暖色墙 + 地面）真的套一遍滤镜算出来，按滤镜缓存，不读取景画面
 struct FilterSwatch: View {
     let params: FilterParams
     var body: some View {
-        LinearGradient(colors: [Color(hex: 0x9CC3DE), Color(hex: 0xF2D6B3), Color(hex: 0xC98E5E), Color(hex: 0x5E6B4B)],
-                       startPoint: .top, endPoint: .bottom)
-            .saturation(params.saturation)
-            .contrast(params.contrast)
-            .brightness(params.exposure * 0.15)
+        if let img = SwatchRenderer.image(params) {
+            Image(decorative: img, scale: 2).resizable()
+        } else {
+            Color.gray
+        }
+    }
+}
+
+enum SwatchRenderer {
+    private static var cache: [Int: CGImage] = [:]
+    private static let context = CIContext()
+    private static let base: CIImage? = {
+        let w = 104, h = 104
+        guard let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let stops: [(CGFloat, UInt32)] = [(0, 0x7FA9D6), (0.38, 0xBFD6E6), (0.42, 0xE9C892), (0.68, 0xB8784C), (0.72, 0x5E6B4B), (1, 0x2C2A26)]
+        let colors = stops.map { s -> CGColor in
+            let v = s.1
+            return CGColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        }
+        guard let grad = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors as CFArray, locations: stops.map { $0.0 }) else { return nil }
+        cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
+        return cg.makeImage().map { CIImage(cgImage: $0) }
+    }()
+
+    /// 只按滤镜底色缓存（样图不跟调色盘变）
+    static func image(_ p: FilterParams) -> CGImage? {
+        if let c = cache[p.look] { return c }
+        guard let base else { return nil }
+        let out = FilterEngine.apply(base, FilterParams(look: p.look), grainScale: 1)
+        let img = context.createCGImage(out, from: base.extent)
+        cache[p.look] = img
+        return img
     }
 }

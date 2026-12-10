@@ -1,0 +1,122 @@
+import CoreImage
+import Foundation
+import simd
+
+/// 滤镜的"底色"：一条明暗曲线 + 饱和 + 暗部/亮部偏色。
+/// 和调色盘（影调 / 颜色）一起烤成一个 33³ 的 3D LUT，取景、拍照、录像、实况都走同一个 LUT。
+/// 数学和 /mnt/project-files/evo-camera/previews/filters-v3/look.py 一致（预览图就是用它算的）。
+struct FilterLook {
+    let curveX: [Double]
+    let curveY: [Double]
+    let saturation: Double
+    let shadowTint: SIMD3<Double>
+    let highlightTint: SIMD3<Double>
+
+    static let natural = FilterLook(curveX: [0, 1], curveY: [0, 1], saturation: 1, shadowTint: .zero, highlightTint: .zero)
+
+    /// 曼哈顿：按用户用飓风相机拍的"原图 + 曼哈顿"对比逐像素拟合（2026-12-09，室内一对）
+    static let manhattan = FilterLook(
+        curveX: [0, 0.15, 0.35, 0.55, 0.75, 0.9, 1],
+        curveY: [0.035, 0.10, 0.285, 0.50, 0.685, 0.815, 0.91],
+        saturation: 0.74,
+        shadowTint: SIMD3(0, -0.002, -0.012),
+        highlightTint: SIMD3(0, 0, 0.012))
+
+    /// FilterParams.look 的编号 → 底色
+    static func of(_ id: Int) -> FilterLook {
+        switch id {
+        case 1: return .manhattan
+        default: return .natural
+        }
+    }
+
+    private func curve(_ x: Double) -> Double {
+        if x <= curveX[0] { return curveY[0] }
+        for i in 1..<curveX.count where x <= curveX[i] {
+            let t = (x - curveX[i - 1]) / (curveX[i] - curveX[i - 1])
+            return curveY[i - 1] + (curveY[i] - curveY[i - 1]) * t
+        }
+        return curveY[curveY.count - 1]
+    }
+
+    /// 一个 sRGB 颜色（0…1，伽马编码）经过底色和调色盘之后的颜色
+    func map(_ input: SIMD3<Double>, tone: Double, color: Double) -> SIMD3<Double> {
+        let lw = SIMD3<Double>(0.2126, 0.7152, 0.0722)
+        var c = SIMD3(curve(input.x), curve(input.y), curve(input.z))
+        var y = (c * lw).sum()
+        c = SIMD3(repeating: y) + (c - SIMD3(repeating: y)) * saturation
+        let ws = pow(min(1, max(0, 1 - y / 0.6)), 2)
+        let wh = pow(min(1, max(0, (y - 0.4) / 0.6)), 2)
+        c += shadowTint * ws + highlightTint * wh
+        c = simd_clamp(c, .zero, SIMD3(repeating: 1))
+
+        // 调色盘 · 影调：中间调提亮 / 压暗，顺带一点点对比
+        if abs(tone) > 0.001 {
+            let g = pow(2, -tone * 1.1)
+            c = SIMD3(pow(c.x, g), pow(c.y, g), pow(c.z, g))
+            c = SIMD3(repeating: 0.5) + (c - SIMD3(repeating: 0.5)) * (1 - 0.08 * tone)
+        }
+        // 调色盘 · 颜色：往右更浓更暖，往左更淡更冷
+        if abs(color) > 0.001 {
+            y = (c * lw).sum()
+            c = SIMD3(repeating: y) + (c - SIMD3(repeating: y)) * (1 + 0.6 * color)
+            c += SIMD3(0.03, 0.01, -0.03) * color
+        }
+        return simd_clamp(c, .zero, SIMD3(repeating: 1))
+    }
+}
+
+/// 烤好的 LUT 缓存（取景每帧都要用，拖调色盘时才会重新烤）
+enum StyleCube {
+    static let size = 33
+    private struct Key: Hashable { let look: Int; let tone: Int; let color: Int }
+    private static var cache: [Key: Data] = [:]
+    private static var order: [Key] = []
+    private static let lock = NSLock()
+    private static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    static func needed(_ p: FilterParams) -> Bool {
+        p.look != 0 || abs(p.tone) > 0.001 || abs(p.color) > 0.001
+    }
+
+    static func apply(_ image: CIImage, _ p: FilterParams) -> CIImage {
+        guard needed(p) else { return image }
+        return image.applyingFilter("CIColorCubeWithColorSpace", parameters: [
+            "inputCubeDimension": size,
+            "inputCubeData": data(p),
+            "inputColorSpace": srgb,
+        ])
+    }
+
+    private static func data(_ p: FilterParams) -> Data {
+        // 调色盘位置按 1% 取整，拖动时不会每帧都重烤
+        let key = Key(look: p.look, tone: Int((p.tone * 100).rounded()), color: Int((p.color * 100).rounded()))
+        lock.lock()
+        if let d = cache[key] { lock.unlock(); return d }
+        lock.unlock()
+
+        let look = FilterLook.of(key.look)
+        let tone = Double(key.tone) / 100, color = Double(key.color) / 100
+        let n = size
+        var floats = [Float](repeating: 0, count: n * n * n * 4)
+        let step = 1 / Double(n - 1)
+        var i = 0
+        for b in 0..<n {
+            for g in 0..<n {
+                for r in 0..<n {
+                    let o = look.map(SIMD3(Double(r) * step, Double(g) * step, Double(b) * step), tone: tone, color: color)
+                    floats[i] = Float(o.x); floats[i + 1] = Float(o.y); floats[i + 2] = Float(o.z); floats[i + 3] = 1
+                    i += 4
+                }
+            }
+        }
+        let d = floats.withUnsafeBufferPointer { Data(buffer: $0) }
+
+        lock.lock()
+        cache[key] = d
+        order.append(key)
+        if order.count > 12 { cache[order.removeFirst()] = nil }
+        lock.unlock()
+        return d
+    }
+}

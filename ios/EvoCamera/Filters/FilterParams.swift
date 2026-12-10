@@ -14,6 +14,9 @@ struct FilterParams: Equatable, Codable {
     var shadows: Double = 0       // -1 … 1
     var sharpness: Double = 0     // 0 … 1
     var strength: Double = 1      // 0 … 1   滤镜强度
+    var look: Int = 0             // 滤镜底色编号（FilterLook.of），0 = 原片
+    var tone: Double = 0          // -1 … 1  调色盘上下：影调（亮 / 暗）
+    var color: Double = 0         // -1 … 1  调色盘左右：颜色（淡冷 / 浓暖）
 
     static let natural = FilterParams()
 
@@ -51,5 +54,6 @@ struct FilterPreset: Identifiable {
 
     static let all: [FilterPreset] = [
         FilterPreset(id: 0, params: .natural), // 原片：相机画面原样输出，不加任何风格
+        FilterPreset(id: 1, params: FilterParams(look: 1)), // 曼哈顿（按飓风相机对比图拟合）
     ]
 }

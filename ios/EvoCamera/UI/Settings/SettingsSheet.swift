@@ -17,7 +17,7 @@ struct SettingsSheet: View {
                     ForEach(FilterParams.sliders) { s in
                         sliderRow(tr(s.name), value: Binding(get: { store.params[keyPath: s.key] }, set: { store.params[keyPath: s.key] = $0 }), range: s.range)
                     }
-                    Button(tr("edReset")) { store.selectPreset(store.presetIndex) }
+                    Button(tr("edReset")) { store.selectPreset(store.presetIndex, restoreStyle: false) }
                         .foregroundStyle(p.accent)
                 } header: { Text(tr("adjust")) }
 

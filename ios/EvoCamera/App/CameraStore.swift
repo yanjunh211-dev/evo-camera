@@ -144,10 +144,34 @@ final class CameraStore: ObservableObject {
         camera.videoQueue.async { pipeline.redisplay() }
     }
 
-    func selectPreset(_ i: Int) {
+    /// 选滤镜。每个滤镜各自记住调色盘位置和强度（用户 2026-12-09）；restoreStyle = false 时清掉记忆回到滤镜原样
+    func selectPreset(_ i: Int, restoreStyle: Bool = true) {
         guard FilterPreset.all.indices.contains(i) else { return }
         presetIndex = i
-        params = FilterPreset.all[i].params
+        var p = FilterPreset.all[i].params
+        if restoreStyle, let m = styleMemo[i] {
+            p.tone = m.tone; p.color = m.color; p.strength = m.strength
+        } else if !restoreStyle {
+            styleMemo[i] = nil
+            saveStyleMemo()
+        }
+        params = p
+    }
+
+    /// 调色盘或强度改完后调用：记住当前滤镜的位置
+    func rememberStyle() {
+        styleMemo[presetIndex] = StyleMemo(tone: params.tone, color: params.color, strength: params.strength)
+        saveStyleMemo()
+    }
+
+    private struct StyleMemo: Codable { var tone: Double; var color: Double; var strength: Double }
+    private static let styleMemoKey = "evo.styleMemo"
+    private lazy var styleMemo: [Int: StyleMemo] = {
+        guard let d = UserDefaults.standard.data(forKey: Self.styleMemoKey) else { return [:] }
+        return (try? JSONDecoder().decode([Int: StyleMemo].self, from: d)) ?? [:]
+    }()
+    private func saveStyleMemo() {
+        if let d = try? JSONEncoder().encode(styleMemo) { UserDefaults.standard.set(d, forKey: Self.styleMemoKey) }
     }
 
     /// 滤镜按钮上的小橙点：用了滤镜或调过参数

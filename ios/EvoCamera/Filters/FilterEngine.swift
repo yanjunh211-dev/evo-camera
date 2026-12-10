@@ -11,6 +11,8 @@ enum FilterEngine {
         let extent = input.extent
         var c = input
 
+        // 滤镜底色 + 调色盘（一个 3D LUT）
+        c = StyleCube.apply(c, p)
         if abs(p.exposure) > 0.001 {
             c = c.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: p.exposure])
         }
