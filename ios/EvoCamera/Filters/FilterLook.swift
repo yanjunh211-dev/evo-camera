@@ -78,6 +78,17 @@ struct FilterLook {
         mix: [1.066, 0.045, -0.127, -0.003, 1.007, -0.071, -0.044, -0.059, 0.884],
         glow: 0.768)
 
+    /// 新海诚（用户 2026-12-10 给的调色教程前后对比图拟合后手调）：提亮、暗部不黑，蓝推青、绿偏黄绿，暖色干净
+    static let shinkai = FilterLook(
+        curveX: [0, 0.12, 0.3, 0.5, 0.7, 0.85, 1],
+        curveY: [0.02, 0.17, 0.42, 0.62, 0.79, 0.93, 1],
+        saturation: 1.3,
+        shadowTint: SIMD3(0, 0.03, 0.02),
+        highlightTint: SIMD3(0.02, 0, -0.02),
+        teal: 0.3,
+        mix: [0.977, 0.133, -0.165, -0.041, 1.034, -0.031, 0.041, -0.105, 0.966],
+        glow: 0.3)
+
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
         switch id {
@@ -87,6 +98,7 @@ struct FilterLook {
         case 4: return .manhattan
         case 5: return .dark
         case 6: return .lightShadow
+        case 7: return .shinkai
         default: return .natural
         }
     }
