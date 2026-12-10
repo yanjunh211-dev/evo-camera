@@ -11,17 +11,20 @@ struct FilterLook {
     let saturation: Double
     let shadowTint: SIMD3<Double>
     let highlightTint: SIMD3<Double>
+    /// 蓝色往青色推的量（电影感青橙），0 = 不推
+    var teal: Double = 0
 
     static let natural = FilterLook(curveX: [0, 1], curveY: [0, 1], saturation: 1, shadowTint: .zero, highlightTint: .zero)
 
-    /// 曼哈顿：黑色微微抬起的雾面感、暗部偏青、亮部偏暖琥珀、饱和稍降。
-    /// 起点是飓风相机对比图拟合的结果，用户 2026-12-09 说"自由发挥"后加强了青橙分离和对比
+    /// 曼哈顿（电影感版，用户 2026-12-09 选定）：黑色微抬、暗部偏青、亮部偏暖琥珀，
+    /// 蓝色往青色推出青橙对比；暗角在 FilterPreset 的 vignette 里
     static let manhattan = FilterLook(
-        curveX: [0, 0.12, 0.3, 0.5, 0.7, 0.88, 1],
-        curveY: [0.055, 0.08, 0.21, 0.44, 0.70, 0.87, 0.94],
-        saturation: 0.78,
-        shadowTint: SIMD3(-0.06, 0.01, 0.04),
-        highlightTint: SIMD3(0.06, 0.025, -0.05))
+        curveX: [0, 0.1, 0.28, 0.5, 0.72, 0.9, 1],
+        curveY: [0.045, 0.06, 0.18, 0.43, 0.71, 0.87, 0.93],
+        saturation: 0.8,
+        shadowTint: SIMD3(-0.075, 0.012, 0.045),
+        highlightTint: SIMD3(0.075, 0.03, -0.055),
+        teal: 0.8)
 
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
@@ -49,6 +52,10 @@ struct FilterLook {
         let ws = pow(min(1, max(0, 1 - y / 0.6)), 2)
         let wh = pow(min(1, max(0, (y - 0.4) / 0.6)), 2)
         c += shadowTint * ws + highlightTint * wh
+        if teal > 0 {
+            let d = min(1, max(0, c.z - c.x))
+            c += SIMD3(-0.15, 0.35, -0.05) * (d * teal)
+        }
         c = simd_clamp(c, .zero, SIMD3(repeating: 1))
 
         // 调色盘 · 影调：中间调提亮 / 压暗，顺带一点点对比
