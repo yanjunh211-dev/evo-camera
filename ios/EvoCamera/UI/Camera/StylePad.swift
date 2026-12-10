@@ -87,7 +87,7 @@ struct StylePad: View {
                     Circle().fill(p.accent).frame(width: 11, height: 11)
                 }
                 .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                .position(x: (color + 1) / 2 * s, y: (1 - tone) / 2 * s)
+                .position(x: CGFloat((color + 1) / 2) * s, y: CGFloat((1 - tone) / 2) * s)
             }
             .font(.system(size: 9, weight: .semibold))
             .foregroundStyle(.white.opacity(0.85))
@@ -96,8 +96,8 @@ struct StylePad: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
-                    var c = Self.clamp(v.location.x / s * 2 - 1)
-                    var t = Self.clamp(1 - v.location.y / s * 2)
+                    var c = Self.clamp(Double(v.location.x / s) * 2 - 1)
+                    var t = Self.clamp(1 - Double(v.location.y / s) * 2)
                     // 靠近中线就吸住，方便回到原样
                     if abs(c) < 0.05 { c = 0 }
                     if abs(t) < 0.05 { t = 0 }
