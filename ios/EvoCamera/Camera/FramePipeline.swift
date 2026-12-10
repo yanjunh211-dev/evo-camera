@@ -35,7 +35,14 @@ final class FramePipeline {
     /// 打开相机：第一帧来了先糊着，过一会儿再变清楚
     private var pendingOpen = false
     private var ticking = false
-    private static let hideTime = 0.35, revealTime = 0.35, openHold = 0.2, blurSigma: Double = 32
+    /// 用户 2026-12-09：模糊要更能盖住卡顿 → 糊得更快、更重、清楚得更慢
+    private static let hideTime = 0.22, revealTime = 0.5, openHold = 0.2, blurSigma: Double = 52, dim = -0.6
+    /// 换好之后，新画面要连续这么多帧尺寸不变、并且过了 settleTime 才开始变清楚：
+    /// 刚换完的几帧可能是系统还在调整的画面（开关实况时会"放大一下再缩回"），这些帧藏在模糊后面不露出来
+    private static let settleFrames = 6, settleTime = 0.18
+    private var settleSize = CGSize.zero
+    private var settleCount = 0
+    private var settleStart: Double?
     /// 相机线程（停顿时没有新帧，要自己定时重画）
     var queue: DispatchQueue?
 
@@ -60,12 +67,15 @@ final class FramePipeline {
         switch phase {
         case .hiding:
             // 相机还在换：新帧先不露出来（可能是换之前的旧帧或启动时的黑帧），等配置做完后的第一帧
-            if awaitingNewFrame, !Self.isDark(pb) {
-                awaitingNewFrame = false
-                phase = .revealing(start: now, from: hiddenAmount(now))
-            } else {
-                return
-            }
+            guard awaitingNewFrame, !Self.isDark(pb) else { settleCount = 0; return }
+            let size = CGSize(width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb))
+            if size != settleSize { settleSize = size; settleCount = 0; settleStart = now }
+            settleCount += 1
+            if settleStart == nil { settleStart = now }
+            guard settleCount >= Self.settleFrames, now - (settleStart ?? now) >= Self.settleTime else { return }
+            awaitingNewFrame = false
+            settleStart = nil; settleCount = 0
+            phase = .revealing(start: now, from: hiddenAmount(now))
         default: break
         }
         render(CIImage(cvPixelBuffer: pb), pixelBuffer: pb, time: time, live: true)
@@ -100,6 +110,7 @@ final class FramePipeline {
     /// 相机配置做完（相机线程）：下一帧新画面来了开始溶解变清楚
     func transitionConfigured() {
         guard case .hiding = phase else { return }
+        settleCount = 0; settleStart = nil; settleSize = .zero
         awaitingNewFrame = true
     }
 
@@ -186,7 +197,7 @@ final class FramePipeline {
         let t = amount * amount * (3 - 2 * amount)
         return img.clampedToExtent()
             .applyingGaussianBlur(sigma: blurSigma * t)
-            .applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: -0.35 * t])
+            .applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: dim * t])
             .cropped(to: e)
     }
 

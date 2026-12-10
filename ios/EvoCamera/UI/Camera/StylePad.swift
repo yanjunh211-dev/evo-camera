@@ -1,32 +1,35 @@
 import SwiftUI
 
-/// 滤镜面板：上面一排滤镜，下面像 iPhone"摄影风格"那样的调色盘 + 强度滑杆（用户 2026-12-09）
+/// 滤镜面板：放在取景下面（换掉工具栏），像 iPhone"摄影风格"那样的调色盘 + 强度滑杆（用户 2026-12-09）
 struct FilterPanel: View {
     @ObservedObject var store: CameraStore
     @EnvironmentObject private var settings: AppSettings
+    /// 面板总高度（CameraScreen 按它缩小取景）
+    static let height: CGFloat = 184
 
     var body: some View {
         let p = settings.palette, tr = settings.tr
-        VStack(spacing: 12) {
-            FilterStrip(store: store)
-            HStack(alignment: .center, spacing: 18) {
+        VStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 16) {
                 StylePad(tone: Binding(get: { store.params.tone }, set: { store.params.tone = $0 }),
                          color: Binding(get: { store.params.color }, set: { store.params.color = $0 }),
                          labels: (tr("stLight"), tr("stDark"), tr("stMuted"), tr("stRich")),
                          onEnd: { store.rememberStyle() })
-                    .frame(width: 128, height: 128)
-                VStack(alignment: .leading, spacing: 10) {
-                    value(tr("stTone"), Self.signed100(store.params.tone))
-                    value(tr("stColor"), Self.signed100(store.params.color))
-                    value(tr("stIntensity"), "\(Int((store.params.strength * 100).rounded()))")
+                    .frame(width: 124, height: 124)
+                VStack(alignment: .leading, spacing: 12) {
+                    FilterStrip(store: store, size: 44)
+                    HStack(spacing: 16) {
+                        value(tr("stTone"), Self.signed100(store.params.tone))
+                        value(tr("stColor"), Self.signed100(store.params.color))
+                        value(tr("stIntensity"), "\(Int((store.params.strength * 100).rounded()))")
+                    }
                 }
-                .frame(width: 70, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 12) {
                 Text(tr("stIntensity")).font(.evoLabel).foregroundStyle(p.muted)
                 Slider(value: Binding(get: { store.params.strength }, set: { store.params.strength = $0 }), in: 0...1,
                        onEditingChanged: { editing in if !editing { store.rememberStyle() } })
-                    .frame(maxWidth: 340)
                 Button {
                     Haptics.tap()
                     store.selectPreset(store.presetIndex, restoreStyle: false)
@@ -37,6 +40,9 @@ struct FilterPanel: View {
                 .accessibilityLabel(tr("edReset"))
             }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .tint(p.accent)
     }
 
     private func value(_ label: String, _ v: String) -> some View {

@@ -79,14 +79,13 @@ struct ToolPanelView: View {
         let p = settings.palette
         Group {
             switch store.openPanel {
-            case .none, .videoFormat:
+            case .none, .videoFormat, .filter:
+                // 滤镜面板不浮在取景上，见 CameraScreen
                 EmptyView()
             case .ev:
                 panel { slider(value: $store.ev, range: -2...2, step: 0.1, label: settings.tr("tlEv")) }
             case .wb:
                 panel { whiteBalanceRow }
-            case .filter:
-                panel { FilterPanel(store: store) }
             }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.88), value: store.openPanel)
@@ -148,6 +147,8 @@ struct ToolPanelView: View {
 /// 滤镜条：每个滤镜一个小圆样图（现在只有"原片"，以后一个一个加）
 struct FilterStrip: View {
     @ObservedObject var store: CameraStore
+    /// 样图边长
+    var size: CGFloat = 52
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -158,7 +159,7 @@ struct FilterStrip: View {
                     Button { store.selectPreset(f.id) } label: {
                         VStack(spacing: 5) {
                             FilterSwatch(params: f.params)
-                                .frame(width: 52, height: 52)
+                                .frame(width: size, height: size)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(store.presetIndex == f.id ? p.accent : p.line, lineWidth: store.presetIndex == f.id ? 2 : 1))
                             Text(settings.tr(f.nameKey)).font(.evoCaption)

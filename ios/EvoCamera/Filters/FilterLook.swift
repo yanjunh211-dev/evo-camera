@@ -13,6 +13,8 @@ struct FilterLook {
     let highlightTint: SIMD3<Double>
     /// 蓝色往青色推的量（电影感青橙），0 = 不推
     var teal: Double = 0
+    /// 通道混合（行 = 输出 R/G/B，列 = 输入 R/G/B），nil = 不混
+    var mix: [Double]? = nil
 
     static let natural = FilterLook(curveX: [0, 1], curveY: [0, 1], saturation: 1, shadowTint: .zero, highlightTint: .zero)
 
@@ -47,6 +49,11 @@ struct FilterLook {
     func map(_ input: SIMD3<Double>, tone: Double, color: Double) -> SIMD3<Double> {
         let lw = SIMD3<Double>(0.2126, 0.7152, 0.0722)
         var c = SIMD3(curve(input.x), curve(input.y), curve(input.z))
+        if let m = mix, m.count == 9 {
+            c = SIMD3(m[0] * c.x + m[1] * c.y + m[2] * c.z,
+                      m[3] * c.x + m[4] * c.y + m[5] * c.z,
+                      m[6] * c.x + m[7] * c.y + m[8] * c.z)
+        }
         var y = (c * lw).sum()
         c = SIMD3(repeating: y) + (c - SIMD3(repeating: y)) * saturation
         let ws = pow(min(1, max(0, 1 - y / 0.6)), 2)

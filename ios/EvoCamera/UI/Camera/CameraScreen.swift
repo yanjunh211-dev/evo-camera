@@ -13,7 +13,10 @@ struct CameraScreen: View {
         let p = settings.palette
         GeometryReader { geo in
             let topH: CGFloat = 52
-            let bottomH: CGFloat = 196
+            // 滤镜面板打开时放在取景下面、换掉工具栏（不盖住取景，边调边看，用户 2026-12-09）；
+            // 面板比工具栏高，取景跟着缩小一点，整幅画面仍然完整可见
+            let filterOpen = store.openPanel == .filter
+            let bottomH: CGFloat = 196 + (filterOpen ? FilterPanel.height - 66 : 0)
             let maxVF = max(200, geo.size.height - topH - bottomH)
             let vfW = min(geo.size.width, maxVF * store.displayAspect)
             let vfH = vfW / store.displayAspect
@@ -32,12 +35,20 @@ struct CameraScreen: View {
                     }
                     .animation(.spring(response: 0.38, dampingFraction: 0.86), value: store.displayAspect)
                 Spacer(minLength: 0)
-                ToolBar(store: store, onImport: { showPicker = true })
-                    .padding(.bottom, 10)
+                if filterOpen {
+                    FilterPanel(store: store)
+                        .frame(height: FilterPanel.height)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    ToolBar(store: store, onImport: { showPicker = true })
+                        .padding(.bottom, 10)
+                        .transition(.opacity)
+                }
                 ControlsBar(store: store, onSettings: { showSettings = true })
                     .padding(.bottom, 14)
             }
         }
+        .animation(.spring(response: 0.36, dampingFraction: 0.88), value: store.openPanel == .filter)
         .background(p.bg.ignoresSafeArea())
         .foregroundStyle(p.fg)
         .sheet(isPresented: $showSettings) {
