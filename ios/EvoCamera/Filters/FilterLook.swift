@@ -16,9 +16,9 @@ struct FilterLook {
 
     static let natural = FilterLook(curveX: [0, 1], curveY: [0, 1], saturation: 1, shadowTint: .zero, highlightTint: .zero)
 
-    /// 曼哈顿（电影感版，用户 2026-12-09 选定）：黑色微抬、暗部偏青、亮部偏暖琥珀，
+    /// 洛杉矶（原名曼哈顿，电影感版，用户 2026-12-09 选定并改名）：黑色微抬、暗部偏青、亮部偏暖琥珀，
     /// 蓝色往青色推出青橙对比；暗角在 FilterPreset 的 vignette 里
-    static let manhattan = FilterLook(
+    static let losAngeles = FilterLook(
         curveX: [0, 0.1, 0.28, 0.5, 0.72, 0.9, 1],
         curveY: [0.045, 0.06, 0.18, 0.43, 0.71, 0.87, 0.93],
         saturation: 0.8,
@@ -29,7 +29,7 @@ struct FilterLook {
     /// FilterParams.look 的编号 → 底色
     static func of(_ id: Int) -> FilterLook {
         switch id {
-        case 1: return .manhattan
+        case 1: return .losAngeles
         default: return .natural
         }
     }

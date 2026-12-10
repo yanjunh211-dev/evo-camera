@@ -54,6 +54,6 @@ struct FilterPreset: Identifiable {
 
     static let all: [FilterPreset] = [
         FilterPreset(id: 0, params: .natural), // 原片：相机画面原样输出，不加任何风格
-        FilterPreset(id: 1, params: FilterParams(vignette: 0.3, look: 1)), // 曼哈顿（电影感青橙 + 轻暗角）
+        FilterPreset(id: 1, params: FilterParams(vignette: 0.3, look: 1)), // 洛杉矶（电影感青橙 + 轻暗角）
     ]
 }
